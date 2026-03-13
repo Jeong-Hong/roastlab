@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ROAST LAB - 커피 로스팅 생산/재고 관리</title>
+    <meta name="description" content="커피 로스팅 생산 및 생두 재고를 효율적으로 관리하는 시스템">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="/static/variables.css?v=5">
+    <link rel="stylesheet" href="/static/base.css?v=5">
+    <link rel="stylesheet" href="/static/components.css?v=5">
+    <link rel="stylesheet" href="/static/pages.css?v=5">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ko.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+</head>
+
+<body>
+    <!-- Mobile menu toggle -->
+    <button class="mobile-menu-toggle" id="mobileMenuToggle" onclick="toggleMobileSidebar()" aria-label="메뉴 열기">☰</button>
+    <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleMobileSidebar()"></div>
+
+    <!-- 사이드바 -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-logo" onclick="switchTab('dashboard')" style="cursor:pointer" title="대시보드로 이동">
+            <div class="logo-icon">R</div>
+            <span class="logo-text">ROAST LAB</span>
+        </div>
+        <nav class="sidebar-nav">
+            <div class="nav-group-label">메인</div>
+            <a class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                    <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+                대시보드
+            </a>
+
+            <div class="nav-group-label">생산</div>
+            <a class="nav-item" data-tab="production" onclick="switchTab('production')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 20V10" />
+                    <path d="M18 20V4" />
+                    <path d="M6 20v-4" />
+                </svg>
+                생산 입력
+            </a>
+            <a class="nav-item" data-tab="journal" onclick="switchTab('journal')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                    <line x1="8" y1="7" x2="16" y2="7" />
+                    <line x1="8" y1="11" x2="14" y2="11" />
+                </svg>
+                생산 일지
+            </a>
+
+            <div class="nav-group-label">관리</div>
+            <a class="nav-item" data-tab="green-beans" onclick="switchTab('green-beans')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />
+                    <path d="M8 12c0-2.2 1.8-4 4-4" />
+                </svg>
+                생두 관리
+            </a>
+            <a class="nav-item" data-tab="recipes" onclick="switchTab('recipes')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 2v6h6" />
+                    <path d="M16 13H8" />
+                    <path d="M16 17H8" />
+                    <path d="M10 9H8" />
+                </svg>
+                블렌딩 관리
+            </a>
+            <a class="nav-item" data-tab="suppliers" onclick="switchTab('suppliers')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                </svg>
+                생두사 관리
+            </a>
+            <a class="nav-item" data-tab="roasters" onclick="switchTab('roasters')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M8 12h8" />
+                    <path d="M12 8v8" />
+                </svg>
+                로스터 관리
+            </a>
+            <a class="nav-item" data-tab="stock" onclick="switchTab('stock')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path
+                        d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                </svg>
+                입고 관리
+            </a>
+            <a class="nav-item" data-tab="inventory" onclick="switchTab('inventory')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 3h18v18H3z" />
+                    <path d="M3 9h18" />
+                    <path d="M3 15h18" />
+                    <path d="M9 3v18" />
+                </svg>
+                재고 현황
+            </a>
+
+            <div class="nav-group-label">분석</div>
+            <a class="nav-item" data-tab="cost" onclick="switchTab('cost')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="12" y1="1" x2="12" y2="23" />
+                    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                </svg>
+                원가 관리
+            </a>
+            <a class="nav-item" data-tab="market-price" onclick="switchTab('market-price')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 3v18h18" />
+                    <path d="M18 9l-5-6-4 8-3-2" />
+                </svg>
+                시장단가
+            </a>
+            <a class="nav-item" data-tab="consumption" onclick="switchTab('consumption')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
+                    <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
+                    <path d="M18 12a2 2 0 0 0 0 4h4v-4h-4z" />
+                </svg>
+                소비 분석
+            </a>
+            <a class="nav-item" data-tab="closing" onclick="switchTab('closing')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                월말 결산
+            </a>
+
+            <div class="nav-group-label">기타</div>
+            <a class="nav-item" data-tab="simulation" onclick="switchTab('simulation')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon
+                        points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                </svg>
+                R&D 시뮬레이션
+            </a>
+            <a class="nav-item" data-tab="audit" onclick="switchTab('audit')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <path d="M14 2v6h6" />
+                    <path d="M12 18v-6" />
+                    <path d="M9 15h6" />
+                </svg>
+                변경 이력
+            </a>
+        </nav>
+        <div class="sidebar-footer">
+            <div id="themeSelector" style="display:flex;gap:6px;justify-content:center;margin-bottom:10px">
+                <button onclick="setTheme('dark')" title="다크" style="width:22px;height:22px;border-radius:50%;border:2px solid transparent;background:#111111;cursor:pointer" data-theme-btn="dark"></button>
+                <button onclick="setTheme('light')" title="라이트" style="width:22px;height:22px;border-radius:50%;border:2px solid transparent;background:#F0EDE6;cursor:pointer" data-theme-btn="light"></button>
+            </div>
+            <button class="btn btn-sm" onclick="openMenuOrderModal()"
+                style="width:100%;background:var(--bg-tertiary);color:var(--text-secondary);margin-bottom:8px;font-size:12px;">⚙
+                메뉴 순서 설정</button>
+            <span class="version-text">로스트 랩 v1.0</span>
+        </div>
+    </aside>
+
+    <!-- 메인 콘텐츠 -->
+    <main class="main-content" id="mainContent">
+
+        <!-- 대시보드 -->
+        <section class="page active" id="page-dashboard">
+            <div class="page-header">
+                <div>
+                    <h1>대시보드</h1>
+                    <p class="page-desc">이번 달 핵심 지표와 재고 상태를 한눈에 확인하세요</p>
+                </div>
+            </div>
+
+            <!-- 전광판 (커피지수 / 환율) -->
+            <div class="ticker-bar" id="tickerBar">
+                <div class="ticker-track" id="tickerTrack">
+                    <div class="ticker-content" id="tickerContent">
+                        <span class="ticker-loading">시세 불러오는 중...</span>
+                    </div>
+                    <div class="ticker-content" id="tickerContentClone" aria-hidden="true"></div>
+                </div>
+            </div>
+
+            <div class="stats-grid" id="dashboardStats">
+                <div class="stat-card stat-card-clickable" onclick="switchTab('journal')" title="생산 일지로 이동">
+                    <span class="stat-label">월간 생산량</span>
+                    <span class="stat-value" id="stat-monthly-production">0 kg</span>
+                    <span class="stat-change" id="stat-change-production"></span>
+                    <span class="stat-sub">이번 달 누적</span>
+                </div>
+                <div class="stat-card stat-card-clickable" onclick="switchTab('journal')" title="생산 일지로 이동">
+                    <span class="stat-label">월간 출고량</span>
+                    <span class="stat-value" id="stat-monthly-shipment" style="color:var(--gold)">0 kg</span>
+                    <span class="stat-change" id="stat-change-shipment"></span>
+                    <span class="stat-sub">이번 달 출고</span>
+                </div>
+                <div class="stat-card stat-card-clickable" onclick="switchTab('journal')" title="생산 일지로 이동">
+                    <span class="stat-label">월간 수율</span>
+                    <span class="stat-value" id="stat-monthly-yield">0%</span>
+                    <span class="stat-change" id="stat-change-yield"></span>
+                    <span class="stat-sub">생산량/투입량</span>
+                </div>
+                <div class="stat-card stat-card-clickable" onclick="switchTab('recipes')" title="블렌딩 관리로 이동">
+                    <span class="stat-label">등록 블렌딩</span>
+                    <span class="stat-value" id="stat-recipe-count">0</span>
+                    <span class="stat-sub">활성 블렌딩</span>
+                </div>
+            </div>
+            <!-- To-Do 리스트 -->
+            <div class="card" style="margin-top:4px">
+                <div class="card-header">
+                    <h3>To-Do List</h3>
+                    <span style="font-size:12px;color:var(--text-muted)" id="todoCount">0건</span>
+                </div>
+                <div style="display:flex;gap:8px;margin-bottom:12px">
+                    <input type="text" id="todoInput" placeholder="할 일을 입력하세요..."
+                        onkeydown="if(event.key==='Enter')addTodo()"
+                        style="flex:1;padding:10px 14px;background:var(--bg-input);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);font-size:13px">
+                    <button class="btn btn-primary" onclick="addTodo()" style="padding:10px 18px;white-space:nowrap">+
+                        추가</button>
+                </div>
+                <div id="todoList" style="max-height:220px;overflow-y:auto;padding-right:4px"></div>
+                <div class="empty-state" id="todoEmpty" style="display:none;padding:20px 0;font-size:13px">할 일이 없습니다
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:20px">
+                <div class="card">
+                    <div class="card-header">
+                        <h3>최근 활동</h3>
+                        <span class="card-header-link" onclick="openActivityModal()">자세히 보기 →</span>
+                    </div>
+                    <div class="activity-list" id="recentActivity"
+                        style="max-height:300px;overflow-y:auto;padding-right:4px"></div>
+                </div>
+                <div class="card" style="position:relative">
+                    <div class="card-header">
+                        <h3>재고 알림 <span class="stock-alert-help-btn" onclick="toggleStockAlertHelp(event)" title="산출 방식 안내">?</span></h3>
+                        <span style="font-size:12px;color:var(--text-muted)">잔여 일수 기준</span>
+                    </div>
+                    <div class="stock-alert-help-popup" id="stockAlertHelp">
+                        <div class="stock-alert-help-title">재고 알림 산출 방식</div>
+                        <div class="stock-alert-help-body">
+                            <p><strong>현재고</strong><br>최근 확정 결산 이월량 + 이후 입고 − 이후 소비<br><span class="stock-alert-help-sub">결산 미확정 시: 총 입고 − 총 소비</span></p>
+                            <p><strong>일평균 소비</strong><br>최근 30일간 소비량 ÷ 영업일 수<br><span class="stock-alert-help-sub">주말·공휴일 제외, 실제 영업일 기준</span></p>
+                            <p><strong>잔여 일수</strong><br>현재고 ÷ 일평균 소비 = 예상 잔여 영업일</p>
+                            <p><strong>상태 기준</strong></p>
+                            <div class="stock-alert-help-status">
+                                <span><span style="color:#ff6b6b">●</span> 위험: 7영업일 이하</span>
+                                <span><span style="color:#ffd93d">●</span> 경고: 14영업일 이하</span>
+                                <span><span style="color:#4ecdc4">●</span> 안전: 15영업일 이상</span>
+                                <span><span style="color:#888">○</span> 수집 중: 소비 데이터 없음</span>
+                            </div>
+                            <p class="stock-alert-help-sub" style="margin-top:8px"><em>(추정)</em> 표시 = 이전 생두에서 이어받은 일평균 사용</p>
+                        </div>
+                    </div>
+                    <div id="stockAlerts"></div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <h3>월간 생두 소비량</h3>
+                        <span style="font-size:12px;color:var(--text-muted)">이번 달</span>
+                    </div>
+                    <div id="monthlyConsumption"></div>
+                </div>
+            </div>
+            <!-- 요일별 생산 패턴 + 블렌딩별 생산 추이 -->
+            <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:20px;margin-top:20px">
+                <div class="card">
+                    <div class="card-header">
+                        <h3>요일별 생산 패턴</h3>
+                        <span style="font-size:12px;color:var(--text-muted)">최근 90일 평균</span>
+                    </div>
+                    <div id="weekdayPattern"></div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <h3>블렌딩별 생산 추이</h3>
+                        <span style="font-size:12px;color:var(--text-muted)">최근 3개월</span>
+                    </div>
+                    <div id="recipeTrend"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 생두사 관리 -->
+        <section class="page" id="page-suppliers">
+            <div class="page-header">
+                <div>
+                    <h1>생두사 관리</h1>
+                    <p class="page-desc">생두 공급업체 정보를 관리합니다</p>
+                </div>
+                <button class="btn btn-primary" onclick="openModal('supplierModal')">+ 생두사 추가</button>
+            </div>
+            <div class="card">
+                <table class="data-table" id="suppliersTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>생두사명</th>
+                            <th>연락처</th>
+                            <th>비고</th>
+                            <th>등록일</th>
+                            <th>관리</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="suppliersEmpty">등록된 생두사가 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 생두 관리 -->
+        <section class="page" id="page-green-beans">
+            <div class="page-header">
+                <div>
+                    <h1>생두 관리</h1>
+                    <p class="page-desc">생두 마스터 데이터를 관리합니다</p>
+                </div>
+                <button class="btn btn-primary" onclick="openModal('greenBeanModal')">+ 생두 추가</button>
+            </div>
+            <div class="card">
+                <div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                    <input type="text" id="greenBeanSearch" placeholder="생두명, 공급업체, 가공방식으로 검색..."
+                        oninput="filterGreenBeans()"
+                        style="width:100%;max-width:360px;padding:8px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:13px;">
+                    <select id="greenBeanSupplierFilter" onchange="filterGreenBeans()"
+                        style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:13px;min-width:140px">
+                        <option value="">전체 공급업체</option>
+                    </select>
+                    <button type="button" id="gbPriceSortBtn" class="btn btn-sm btn-outline" onclick="toggleGreenBeanPriceSort()" title="단가순 정렬" style="white-space:nowrap">단가 ↕</button>
+                </div>
+                <table class="data-table" id="greenBeansTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>공급업체</th>
+                            <th>생두명</th>
+                            <th>가공방식</th>
+                            <th>단가(원/kg)</th>
+                            <th>상태</th>
+                            <th style="text-align:center">관리</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="greenBeansEmpty">등록된 생두가 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 로스터 관리 -->
+        <section class="page" id="page-roasters">
+            <div class="page-header">
+                <div>
+                    <h1>로스터 관리</h1>
+                    <p class="page-desc">로스팅 기기 정보를 관리합니다</p>
+                </div>
+                <button class="btn btn-primary" onclick="openModal('roasterModal')">+ 로스터 추가</button>
+            </div>
+            <div class="card">
+                <table class="data-table" id="roastersTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>로스터명</th>
+                            <th style="text-align:center">투입량(kg)</th>
+                            <th style="text-align:center">배출량(kg)</th>
+                            <th>관리</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="roastersEmpty">등록된 로스터가 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 블렌딩 관리 -->
+        <section class="page" id="page-recipes">
+            <div class="page-header">
+                <div>
+                    <h1>블렌딩 관리</h1>
+                    <p class="page-desc">블렌딩과 배합비를 관리합니다</p>
+                </div>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-outline" onclick="downloadRecipeExcel()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        엑셀 다운로드
+                    </button>
+                    <button class="btn btn-primary" onclick="openRecipeModal()">+ 블렌딩 추가</button>
+                </div>
+            </div>
+            <div style="margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;gap:2px;background:rgba(255,255,255,0.05);border-radius:8px;padding:2px;">
+                    <button class="recipe-filter-tab active" data-filter="name"
+                        onclick="setRecipeFilter('name',this)">블렌드명</button>
+                    <button class="recipe-filter-tab" data-filter="bean"
+                        onclick="setRecipeFilter('bean',this)">원재료(생두)</button>
+                </div>
+                <div style="display:flex;gap:4px;" id="roasterFilterBtns">
+                    <button class="roaster-filter-btn active" onclick="filterByRoaster('all',this)">전체</button>
+                    <button class="roaster-filter-btn" onclick="filterByRoaster('G60',this)">G60</button>
+                    <button class="roaster-filter-btn" onclick="filterByRoaster('P25',this)">P25</button>
+                    <button class="roaster-filter-btn" onclick="filterByRoaster('L12',this)">L12</button>
+                    <button class="roaster-filter-btn" onclick="filterByRoaster('Stronghold',this)">Stronghold</button>
+                </div>
+                <div style="display:flex;gap:4px;" id="tagFilterBtns">
+                    <button class="roaster-filter-btn active" onclick="filterByTag('all',this)">전체</button>
+                    <button class="roaster-filter-btn" onclick="filterByTag('blend',this)">블렌드</button>
+                    <button class="roaster-filter-btn" onclick="filterByTag('discontinued',this)">단종</button>
+                </div>
+                <input type="text" id="recipeSearch" placeholder="블렌드명으로 검색..." oninput="filterRecipes()"
+                    style="flex:1;max-width:360px;padding:8px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:13px;">
+            </div>
+            <div class="recipe-grid" id="recipeGrid"></div>
+            <div class="empty-state" id="recipesEmpty" style="display:none;">등록된 블렌딩이 없습니다</div>
+        </section>
+
+        <!-- 생산 입력 -->
+        <section class="page" id="page-production">
+            <div class="page-header">
+                <div>
+                    <h1>생산 입력</h1>
+                    <p class="page-desc">일별 로스팅 생산 기록을 입력합니다</p>
+                </div>
+            </div>
+            <div class="production-layout">
+                <div class="card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                        <h3 class="card-title" style="margin-bottom:0">생산 기록 입력</h3>
+                        <button class="btn btn-sm btn-outline" id="prodSortToggle" onclick="toggleProdSortMode()"
+                            style="font-size:11px;padding:4px 10px">⇅ 순서 변경</button>
+                    </div>
+                    <div class="form-group" style="margin-bottom:16px">
+                        <label>생산일</label>
+                        <input type="date" id="prodDate" required>
+                    </div>
+                    <div id="recipeListContainer">
+                        <!-- 레시피 목록 동적 생성 -->
+                    </div>
+                    <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+                        <div class="form-group" style="margin-bottom:0">
+                            <label style="font-weight:600">오늘 출고량 (kg)</label>
+                            <input type="number" id="shipmentQty" step="0.1" min="0" placeholder="0"
+                                style="width:140px">
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block" style="margin-top:16px"
+                        onclick="submitBatchProduction()">생산 기록 저장</button>
+                </div>
+                <div class="card">
+                    <h3 class="card-title">오늘의 생산 기록</h3>
+                    <div id="todayProduction"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 생산 일지 -->
+        <section class="page" id="page-journal">
+            <div class="page-header">
+                <div>
+                    <h1>생산 일지</h1>
+                    <p class="page-desc">일별 생산 기록을 조회하고 생산 실적을 확인합니다</p>
+                </div>
+                <button class="btn btn-outline" onclick="exportJournalExcel()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="7 10 12 15 17 10" />
+                        <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    엑셀 다운로드
+                </button>
+            </div>
+
+            <!-- 필터 영역 -->
+            <div class="card" style="margin-bottom:16px;padding:16px 20px">
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                    <span style="font-weight:600;color:var(--text-primary);font-size:14px;white-space:nowrap">조회
+                        기간</span>
+                    <div style="display:flex;gap:4px;background:var(--bg-elevated);border-radius:8px;padding:3px">
+                        <button class="journal-mode-btn active" data-mode="day"
+                            onclick="setJournalMode('day')">일별</button>
+                        <button class="journal-mode-btn" data-mode="month" onclick="setJournalMode('month')">월별</button>
+                        <button class="journal-mode-btn" data-mode="year" onclick="setJournalMode('year')">연별</button>
+                        <button class="journal-mode-btn" data-mode="range" onclick="setJournalMode('range')">기간</button>
+                    </div>
+                    <span id="journalFilterDay">
+                        <input type="date" id="journalDate" onchange="loadJournal()"
+                            style="padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:13px;width:160px">
+                    </span>
+                    <span id="journalFilterMonth" style="display:none">
+                        <input type="month" id="journalMonth" onchange="loadJournal()"
+                            style="padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:13px;width:160px">
+                    </span>
+                    <span id="journalFilterYear" style="display:none">
+                        <input type="number" id="journalYear" min="2020" max="2050"
+                            style="width:90px;padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:13px"
+                            onchange="loadJournal()">
+                    </span>
+                    <span id="journalFilterRange" style="display:none">
+                        <input type="date" id="journalStartDate" onchange="loadJournal()"
+                            style="padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:13px;width:160px">
+                        <span style="color:var(--text-muted);margin:0 4px">~</span>
+                        <input type="date" id="journalEndDate" onchange="loadJournal()"
+                            style="padding:8px 12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:13px;width:160px">
+                    </span>
+                    <span style="width:1px;height:24px;background:var(--border);margin:0 4px"></span>
+                    <select id="journalRecipeFilter" onchange="loadJournal()"
+                        style="padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px;min-width:140px">
+                        <option value="">전체 블렌딩</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- 요약 카드 -->
+            <div id="journalSummary"
+                style="display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px"></div>
+
+            <!-- 일괄 삭제 바 -->
+            <div id="journalBulkBar"
+                style="display:none;align-items:center;gap:12px;padding:10px 16px;margin-bottom:8px;background:rgba(231,76,60,0.08);border:1px solid rgba(231,76,60,0.3);border-radius:8px">
+                <span id="journalBulkCount" style="font-size:13px;color:var(--text-primary);font-weight:600">0건
+                    선택</span>
+                <button onclick="bulkDeleteJournal()"
+                    style="margin-left:auto;background:var(--error);color:white;border:none;border-radius:6px;cursor:pointer;font-size:12px;padding:6px 14px;font-weight:600">🗑
+                    선택 삭제</button>
+                <button onclick="clearJournalSelection()"
+                    style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:12px;padding:6px 14px;color:var(--text-muted)">취소</button>
+            </div>
+
+            <!-- 데이터 테이블 -->
+            <div class="card" style="overflow-x:auto;padding:16px 0;width:fit-content">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:40px;padding:10px 8px;text-align:center">
+                                <input type="checkbox" id="journalSelectAll" onchange="toggleJournalSelectAll(this)"
+                                    style="cursor:pointer;width:16px;height:16px;accent-color:var(--gold)">
+                            </th>
+                            <th style="width:160px;padding:10px 12px">일자</th>
+                            <th style="padding:10px 12px">블렌딩명</th>
+                            <th style="text-align:right;width:90px;padding:10px 12px">배치 수</th>
+                            <th style="text-align:right;width:120px;padding:10px 12px">투입량(kg)</th>
+                            <th style="text-align:right;width:120px;padding:10px 12px">생산량(kg)</th>
+                            <th style="width:70px;padding:10px 12px;text-align:center">관리</th>
+                        </tr>
+                    </thead>
+                    <tbody id="journalTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 입고 관리 -->
+        <section class="page" id="page-stock">
+            <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+                <div>
+                    <h1>입고 관리</h1>
+                    <p class="page-desc">입고 이력을 조회합니다 · 입고 등록은 생두 관리 탭에서 가능합니다</p>
+                </div>
+                <div id="stockMonthlySummary" style="display:flex;gap:20px;align-items:center;background:var(--card-bg);border:1px solid var(--border);border-radius:12px;padding:12px 24px">
+                    <div>
+                        <div style="font-size:11px;color:var(--text-muted);margin-bottom:2px" id="stockMonthLabel"></div>
+                        <div style="font-size:18px;font-weight:700;color:var(--gold);letter-spacing:-0.5px" id="stockMonthAmount">-</div>
+                    </div>
+                    <div style="width:1px;height:36px;background:var(--border)"></div>
+                    <div>
+                        <div style="font-size:11px;color:var(--text-muted);margin-bottom:2px">입고량</div>
+                        <div style="font-size:15px;font-weight:600;color:var(--text-primary)" id="stockMonthQty">-</div>
+                    </div>
+                    <div style="width:1px;height:36px;background:var(--border)"></div>
+                    <div>
+                        <div style="font-size:11px;color:var(--text-muted);margin-bottom:2px">건수</div>
+                        <div style="font-size:15px;font-weight:600;color:var(--text-primary)" id="stockMonthCount">-</div>
+                    </div>
+                </div>
+            </div>
+            <div class="card">
+                <h3 class="card-title">입고 이력</h3>
+                <div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                    <input type="text" id="stockInSearch" placeholder="생두명, 공급업체로 검색..." oninput="debounceStockSearch()"
+                        style="width:100%;max-width:300px;padding:8px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:13px;">
+                    <select id="stockInSupplierFilter" onchange="stockInPage=1;loadStockIn()"
+                        style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:13px;min-width:140px">
+                        <option value="">전체 공급업체</option>
+                    </select>
+                </div>
+                <table class="data-table" id="stockInTable">
+                    <thead>
+                        <tr>
+                            <th>입고일</th>
+                            <th>공급업체</th>
+                            <th>생두명</th>
+                            <th style="text-align:right">수량(kg)</th>
+                            <th style="text-align:right">단가(원/kg)</th>
+                            <th style="text-align:right">합계</th>
+                            <th>비고</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="stockInEmpty">입고 이력이 없습니다</div>
+                <div class="pagination" id="stockInPagination"></div>
+            </div>
+        </section>
+
+        <!-- 재고 현황 -->
+        <section class="page" id="page-inventory">
+            <div class="page-header">
+                <div>
+                    <h1>재고 현황 <span id="inventoryClosingBadge"
+                            style="font-size:13px;font-weight:500;margin-left:8px"></span></h1>
+                    <p class="page-desc">생두별 재고 현황을 월별로 확인합니다</p>
+                </div>
+                <div class="header-actions">
+                    <div class="form-inline">
+                        <input type="month" id="inventoryMonth" onchange="loadInventory()">
+                    </div>
+                </div>
+            </div>
+            <div class="stats-grid stats-grid-3" id="inventoryStats">
+                <div class="stat-card">
+                    <span class="stat-label">총 재고</span>
+                    <span class="stat-value" id="stat-total-stock">0 kg</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">당월 입고</span>
+                    <span class="stat-value" id="stat-month-in">0 kg</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-label">당월 소비</span>
+                    <span class="stat-value" id="stat-month-consumption">0 kg</span>
+                </div>
+            </div>
+            <div class="card">
+                <h3 class="card-title">생두별 재고 현황</h3>
+                <div style="margin-bottom:12px">
+                    <input type="text" id="inventorySearch" placeholder="생두명, 공급업체로 검색..." oninput="filterInventory()"
+                        style="width:100%;max-width:360px;padding:8px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:13px;">
+                </div>
+                <table class="data-table" id="inventoryTable">
+                    <thead>
+                        <tr>
+                            <th>공급업체</th>
+                            <th>생두명</th>
+                            <th style="text-align:right">단가(원/kg)</th>
+                            <th style="text-align:right">전월이월</th>
+                            <th style="text-align:right">당월입고</th>
+                            <th style="text-align:right">당월소비</th>
+                            <th style="text-align:right">현재고</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="inventoryEmpty">재고 데이터가 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 월말 결산 -->
+        <section class="page" id="page-closing">
+            <div class="page-header">
+                <div>
+                    <h1>월말 결산</h1>
+                    <p class="page-desc">기재고와 실재고를 비교하여 월말 결산을 진행합니다</p>
+                </div>
+                <div class="header-actions">
+                    <div class="form-inline">
+                        <input type="month" id="closingMonth" onchange="loadClosing()">
+                    </div>
+                    <button class="btn btn-outline" onclick="downloadClosingExcel()" style="margin-right:6px">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        엑셀 다운로드
+                    </button>
+                    <button class="btn btn-primary" onclick="confirmClosing()">결산 확정</button>
+                </div>
+            </div>
+            <div class="card">
+                <h3 class="card-title">생두별 결산 내역</h3>
+                <table class="data-table" id="closingTable">
+                    <thead>
+                        <tr>
+                            <th>공급업체</th>
+                            <th>생두명</th>
+                            <th style="text-align:right">총사용량(kg)</th>
+                            <th style="text-align:right">기재고(kg)</th>
+                            <th style="text-align:right">실재고(kg)</th>
+                            <th style="text-align:right">오차(kg)</th>
+                            <th style="text-align:right">단가(원/kg)</th>
+                            <th style="text-align:right">회계반영 소비</th>
+                            <th style="text-align:right">소비금액</th>
+                            <th style="text-align:right">익월이월</th>
+                            <th style="text-align:right">재고금액</th>
+                            <th>상태</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="closingEmpty">결산 데이터가 없습니다</div>
+            </div>
+
+            <!-- 원두(완제품) 결산 -->
+            <div class="card" id="coffeeClosingSection" style="margin-top:24px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+                    <h3 class="card-title" style="margin:0">원두 결산</h3>
+                    <div style="display:flex;gap:8px">
+                        <button class="btn btn-outline" onclick="confirmCoffeeClosing()" id="coffeeConfirmBtn">원두 결산
+                            확정</button>
+                        <button class="btn btn-outline" onclick="unconfirmCoffeeClosing()" id="coffeeUnconfirmBtn"
+                            style="display:none;color:var(--error);border-color:var(--error)">확정 취소</button>
+                    </div>
+                </div>
+
+                <!-- 요약 카드 4개 -->
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px">
+                    <div
+                        style="background:var(--bg-elevated);border-radius:12px;padding:20px;text-align:center;border:1px solid var(--border)">
+                        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:6px">전월이월</div>
+                        <div style="font-size:24px;font-weight:700;color:var(--text-secondary)"
+                            id="coffeePrevCarryover">0 kg</div>
+                    </div>
+                    <div
+                        style="background:var(--bg-elevated);border-radius:12px;padding:20px;text-align:center;border:1px solid var(--border)">
+                        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:6px">기재고(원두)</div>
+                        <div style="font-size:24px;font-weight:700;color:var(--primary)" id="coffeeSystemProd">0 kg
+                        </div>
+                    </div>
+                    <div
+                        style="background:var(--bg-elevated);border-radius:12px;padding:20px;text-align:center;border:1px solid var(--border)">
+                        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:6px">실재고</div>
+                        <div id="coffeeActualWrap" style="font-size:24px;font-weight:700;color:var(--gold)">
+                            <input type="number" step="0.1" min="0" id="coffeeActualInput"
+                                style="width:120px;text-align:center;padding:6px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:20px;font-weight:700"
+                                onchange="updateCoffeeActualStock(this.value)" placeholder="입력"> kg
+                        </div>
+                    </div>
+                    <div
+                        style="background:var(--bg-elevated);border-radius:12px;padding:20px;text-align:center;border:1px solid var(--border)">
+                        <div style="font-size:13px;color:var(--text-secondary);margin-bottom:6px">오차</div>
+                        <div style="font-size:24px;font-weight:700" id="coffeeVariance">0 kg</div>
+                    </div>
+                </div>
+
+                <!-- 블렌딩별 생산 내역 -->
+                <h4 style="margin:0 0 12px;color:var(--text-secondary);font-size:14px">블렌딩별 생산 내역</h4>
+                <table class="data-table" id="coffeeDetailTable">
+                    <thead>
+                        <tr>
+                            <th>블렌드명</th>
+                            <th style="text-align:right">배치 수</th>
+                            <th style="text-align:right">생산량(kg)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="coffeeDetailBody"></tbody>
+                </table>
+                <div class="empty-state" id="coffeeDetailEmpty" style="display:none">해당 월 생산 기록이 없습니다</div>
+            </div>
+
+            <!-- 입고 내역 -->
+            <div class="card" style="margin-top:24px">
+                <h3 class="card-title">당월 입고 내역</h3>
+                <table class="data-table" id="closingStockInTable">
+                    <thead>
+                        <tr>
+                            <th>입고일</th>
+                            <th>공급업체</th>
+                            <th>생두명</th>
+                            <th style="text-align:right">수량(kg)</th>
+                            <th style="text-align:right">단가(원/kg)</th>
+                            <th style="text-align:right">합계(원)</th>
+                            <th>비고</th>
+                        </tr>
+                    </thead>
+                    <tbody id="closingStockInBody"></tbody>
+                </table>
+                <div class="empty-state" id="closingStockInEmpty" style="display:none">해당 월 입고 내역이 없습니다</div>
+            </div>
+        </section>
+
+        <!-- R&D 시뮬레이션 -->
+        <section class="page" id="page-simulation">
+            <div class="page-header">
+                <div>
+                    <h1>R&D 시뮬레이션</h1>
+                    <p class="page-desc">새로운 블렌딩을 시뮬레이션합니다</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span id="compareHint" style="font-size:11px;color:var(--text-muted)">목록에서 2개 이상 선택하여 비교할 수
+                        있습니다</span>
+                    <button class="btn" id="btnCompare" onclick="compareSimulations()" disabled
+                        style="background:rgba(99,102,241,0.08);color:var(--text-muted);border:1px solid var(--border);opacity:0.6;cursor:not-allowed">비교</button>
+                    <button class="btn btn-primary" onclick="openSimModal()">+ 새 시뮬레이션</button>
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start">
+                <div class="card">
+                    <h3 class="card-title">시뮬레이션 목록</h3>
+                    <div id="simulationList"></div>
+                    <div class="empty-state" id="simulationEmpty">시뮬레이션이 없습니다</div>
+                </div>
+                <div class="card" id="simulationDetail" style="display:none;">
+                    <h3 class="card-title">원가 분석</h3>
+                    <div id="simulationCostDetail"></div>
+                </div>
+            </div>
+            <!-- 비교 결과 패널 -->
+            <div class="card" id="simComparePanel" style="display:none;margin-top:16px">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                    <h3 class="card-title" style="margin:0">블렌딩 가격 비교</h3>
+                    <button class="btn btn-sm" onclick="document.getElementById('simComparePanel').style.display='none'"
+                        style="font-size:11px;padding:3px 10px;background:rgba(255,255,255,0.08);color:var(--text-secondary);border:1px solid var(--border)">닫기</button>
+                </div>
+                <div id="simCompareContent" style="margin-top:12px"></div>
+            </div>
+        </section>
+
+
+
+        <!-- 소비 분석 -->
+        <section class="page" id="page-consumption">
+            <div class="page-header">
+                <div>
+                    <h1>소비 분석</h1>
+                    <p class="page-desc">생두사별 생두의 일별 소비량을 한눈에 확인합니다</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <select id="consumptionMonth" onchange="loadConsumptionAnalysis()"
+                        style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:13px"></select>
+
+                </div>
+            </div>
+            <div class="card" style="overflow-x:auto">
+                <div id="consumptionGrid"></div>
+                <div class="empty-state" id="consumptionEmpty" style="display:none">소비 데이터가 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 변경 이력 -->
+        <section class="page" id="page-audit">
+            <div class="page-header">
+                <div>
+                    <h1>변경 이력</h1>
+                    <p class="page-desc">생두·생두사·블렌딩·생산·입고 변경 사항을 추적합니다</p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <select id="auditTypeFilter" class="form-control" style="width:auto; min-width:140px;"
+                        onchange="loadAuditLog()">
+                        <option value="">전체</option>
+                        <option value="green_bean">🫘 생두</option>
+                        <option value="supplier">🏢 생두사</option>
+                        <option value="recipe">📋 블렌딩</option>
+                        <option value="production">⚙️ 생산</option>
+                        <option value="stock_in">📦 입고</option>
+                    </select>
+                    <button class="btn btn-outline" onclick="loadAuditLog()">↻ 새로고침</button>
+                </div>
+            </div>
+            <div class="card">
+                <div id="auditLogList"></div>
+                <div class="empty-state" id="auditEmpty" style="display:none">변경 이력이 없습니다</div>
+                <div class="pagination" id="auditPagination"></div>
+            </div>
+        </section>
+
+        <!-- 원가 관리 -->
+        <section class="page" id="page-cost">
+            <div class="page-header">
+                <div>
+                    <h1>원가 관리</h1>
+                    <p class="page-desc">블렌드별 원가 변동 현황 및 이익률을 분석합니다 (권장판매가 = 원가 + 6,500원)</p>
+                </div>
+                <div style="display:flex;gap:8px">
+                    <button class="btn btn-outline" onclick="exportCostExcel()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        엑셀 다운로드
+                    </button>
+                </div>
+            </div>
+            <div class="card">
+                <table class="data-table" id="costTable">
+                    <thead>
+                        <tr>
+                            <th>블렌드명</th>
+                            <th style="text-align:right">직전 원가</th>
+                            <th style="text-align:right">현재 원가</th>
+                            <th style="text-align:right">원가변화</th>
+                            <th style="text-align:right">변동률</th>
+                            <th style="text-align:center">가격변동</th>
+                            <th style="text-align:right">권장판매가</th>
+                            <th style="text-align:right">이익률</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <div class="empty-state" id="costEmpty" style="display:none">활성 블렌딩이 없습니다</div>
+            </div>
+        </section>
+
+        <!-- 시장단가 -->
+        <section class="page" id="page-market-price">
+            <div class="page-header">
+                <div>
+                    <h1>시장단가</h1>
+                    <p class="page-desc">생두 시세를 조사·기록하고 가격 변동을 비교합니다</p>
+                </div>
+
+            </div>
+            <div style="display:grid;grid-template-columns:380px 1fr;gap:20px;align-items:start">
+                <!-- 카드1: 시세 등록 -->
+                <div class="card">
+                    <h3 class="card-title">시세 등록</h3>
+                    <form onsubmit="submitPriceLog(event)">
+                        <div class="form-group">
+                            <label>조사일</label>
+                            <div style="display:flex;align-items:center;gap:6px">
+                                <button type="button" class="btn-icon" onclick="mpMonthNav(-1)"
+                                    style="flex-shrink:0">◀</button>
+                                <span id="mpMonthLabel"
+                                    style="flex:1;text-align:center;font-size:14px;font-weight:600;color:var(--text-primary)"></span>
+                                <button type="button" class="btn-icon" onclick="mpMonthNav(1)"
+                                    style="flex-shrink:0">▶</button>
+                                <select id="mpDay"
+                                    style="width:70px;padding:8px 10px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);font-size:13px;font-family:inherit"></select>
+                                <span style="font-size:13px;color:var(--text-muted)">일</span>
+                            </div>
+                            <input type="hidden" id="mpDate">
+                        </div>
+                        <div class="form-group">
+                            <label>생두</label>
+                            <input type="text" id="mpBeanName" required placeholder="예: 에티 시다모 G2">
+                        </div>
+                        <div class="form-group">
+                            <label>생두사</label>
+                            <input type="text" id="mpSupplierName" required placeholder="예: A무역">
+                        </div>
+                        <div class="form-group">
+                            <label>단가 (원/kg)</label>
+                            <input type="number" id="mpPrice" step="100" min="0" required placeholder="예: 12000">
+                        </div>
+                        <div class="form-group">
+                            <label>메모</label>
+                            <input type="text" id="mpNote" placeholder="통화 내용, 할인 조건 등">
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-block">시세 저장</button>
+                    </form>
+                    <!-- 당일 등록 내역 -->
+                    <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--border)">
+                        <h4 style="font-size:13px;color:var(--text-secondary);margin:0 0 10px">최근 등록 내역</h4>
+                        <div id="mpRecentList" style="max-height:200px;overflow-y:auto"></div>
+                    </div>
+                </div>
+                <!-- 카드2: 시세 뷰 (목록/비교 토글) -->
+                <div style="display:flex;flex-direction:column;gap:16px">
+                    <!-- 뷰 전환 헤더 -->
+                    <div class="card" style="padding:16px 20px">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                            <div style="display:flex;gap:4px;background:var(--bg-input);border-radius:8px;padding:3px">
+                                <button type="button" id="mpViewList" class="btn btn-sm mp-view-btn active"
+                                    onclick="switchMpView('list')"
+                                    style="font-size:12px;padding:6px 14px;border-radius:6px;border:none;transition:all .2s">
+                                    일자별 목록
+                                </button>
+                                <button type="button" id="mpViewCompare" class="btn btn-sm mp-view-btn"
+                                    onclick="switchMpView('compare')"
+                                    style="font-size:12px;padding:6px 14px;border-radius:6px;border:none;transition:all .2s">
+                                    시세 비교
+                                </button>
+                            </div>
+                            <!-- 비교 뷰 날짜 선택 (비교 모드에서만 표시) -->
+                            <div id="mpCompareDatePicker" style="display:none;gap:8px;align-items:center">
+                                <select id="mpDate1" onchange="loadPriceCompare()"
+                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px"></select>
+                                <span style="color:var(--text-muted);font-size:13px">vs</span>
+                                <select id="mpDate2" onchange="loadPriceCompare()"
+                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px"></select>
+                            </div>
+                            <!-- 목록 뷰 날짜 필터 (목록 모드에서만 표시) -->
+                            <div id="mpListDatePicker" style="display:flex;gap:8px;align-items:center">
+                                <select id="mpListDate" onchange="loadPriceList()"
+                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                                    <option value="">전체 일자</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 일자별 목록 뷰 -->
+                    <div id="mpListView">
+                        <div id="mpListCards"></div>
+                        <div class="empty-state" id="mpListEmpty" style="display:none">등록된 시세가 없습니다</div>
+                    </div>
+                    <!-- 시세 비교 뷰 (숨김 상태) -->
+                    <div id="mpCompareView" style="display:none">
+                        <div id="mpCompareCards"></div>
+                        <div class="empty-state" id="mpCompareEmpty" style="display:none">등록된 시세가 없습니다</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 모달 영역 -->
+    <div class="modal-overlay" id="modalOverlay" onclick="closeModal()"></div>
+
+    <!-- 시뮬레이션 모달 (modalOverlay 내부) -->
+    <div class="modal" id="simModal" style="max-width:1060px">
+        <div class="modal-header">
+            <h3 id="simFormTitle">새 시뮬레이션</h3>
+            <button class="modal-close" onclick="closeSimModal()">&times;</button>
+        </div>
+        <div class="sim-modal-body">
+            <!-- Left: Form -->
+            <div class="sim-modal-form">
+                <form onsubmit="submitSimulation(event)" id="simForm">
+                    <div class="form-group"
+                        style="background:rgba(99,102,241,0.08);border-radius:8px;padding:10px 12px;margin-bottom:12px">
+                        <label style="color:var(--primary);font-weight:600;font-size:12px">기존 블렌딩 불러오기</label>
+                        <select id="simBaseRecipe" onchange="loadRecipeIntoSim(this.value)" style="margin-top:4px">
+                            <option value="">새로 만들기 (불러오지 않음)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>시뮬레이션명 *</label>
+                        <input type="text" id="simName" required placeholder="테스트 블렌드 A">
+                    </div>
+                    <div class="form-group">
+                        <label>로스터 *</label>
+                        <select id="simRoaster" required></select>
+                    </div>
+                    <div class="form-group">
+                        <label>메모</label>
+                        <input type="text" id="simNote" placeholder="선택사항">
+                    </div>
+                    <div class="form-group">
+                        <label>배합 구성 <span class="ratio-total" id="simRatioTotal">(합계: 0%)</span></label>
+                        <div id="simItems"></div>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="addSimItem()">+ 생두 추가</button>
+                    </div>
+                    <!-- 실시간 원가 미리보기 -->
+                    <div id="simCostPreview"
+                        style="background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.2);border-radius:10px;padding:14px 16px;margin-bottom:12px;display:none">
+                        <div style="display:flex;gap:12px;margin-bottom:8px">
+                            <div style="flex:1;text-align:center;padding:8px;background:rgba(99,102,241,0.08);border-radius:8px">
+                                <div style="font-size:11px;font-weight:600;color:var(--primary);margin-bottom:4px">예상 원가</div>
+                                <div id="simCostPreviewTotal" style="font-size:20px;font-weight:700;color:var(--primary)">₩0/kg</div>
+                            </div>
+                            <div style="flex:1;text-align:center;padding:8px;background:rgba(52,211,153,0.08);border-radius:8px">
+                                <div style="font-size:11px;font-weight:600;color:#34d399;margin-bottom:4px">예상 판매가</div>
+                                <div id="simSalePricePreviewTotal" style="font-size:20px;font-weight:700;color:#34d399">₩0/kg</div>
+                            </div>
+                        </div>
+                        <div id="simCostPreviewBreakdown" style="font-size:12px"></div>
+                    </div>
+                    <div style="display:flex;gap:8px">
+                        <button type="submit" class="btn btn-primary btn-block" id="simSubmitBtn">시뮬레이션 생성</button>
+                    </div>
+                </form>
+            </div>
+            <!-- Right: Bean price reference -->
+            <div class="sim-modal-price-panel" id="simPricePanel">
+                <div class="sim-price-toggle" onclick="toggleSimPricePanel()">
+                    <span>생두 단가 참조</span>
+                    <span class="sim-price-toggle-icon" id="simPriceToggleIcon">▼</span>
+                </div>
+                <div class="sim-price-content" id="simPriceContent">
+                    <div class="sim-price-header">
+                        <span style="font-size:13px;font-weight:600;color:var(--text-primary)">생두 단가 참조</span>
+                        <div style="display:flex;gap:6px;align-items:center">
+                            <input type="text" id="simPriceSearch" placeholder="검색..."
+                                oninput="filterSimPriceTable()"
+                                style="padding:5px 10px;font-size:12px;background:var(--bg-input);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);width:120px;outline:none">
+                            <button type="button" class="btn-icon" onclick="toggleSimPriceSort()" title="단가순 정렬" style="font-size:11px">↕</button>
+                        </div>
+                    </div>
+                    <div class="sim-price-table-wrap">
+                        <table class="sim-price-table" id="simPriceTable">
+                            <thead>
+                                <tr>
+                                    <th>생두명</th>
+                                    <th>공급사</th>
+                                    <th style="text-align:right">단가(원/kg)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="simPriceTableBody">
+                                <!-- rendered by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- 전체 활동 이력 모달 -->
+    <div class="modal-overlay" id="activityOverlay" onclick="closeActivityModal()"></div>
+    <div class="modal" id="activityModal" style="max-width:640px">
+        <div class="modal-header">
+            <h3>📋 전체 활동 이력</h3>
+            <button class="modal-close" onclick="closeActivityModal()">&times;</button>
+        </div>
+        <div style="padding:0 20px 12px;display:flex;gap:8px">
+            <button class="btn btn-sm activity-filter-btn active" data-filter="all"
+                onclick="filterActivities('all')">전체</button>
+            <button class="btn btn-sm activity-filter-btn" data-filter="production"
+                onclick="filterActivities('production')">생산</button>
+            <button class="btn btn-sm activity-filter-btn" data-filter="stock_in"
+                onclick="filterActivities('stock_in')">입고</button>
+        </div>
+        <div id="activityModalContent" style="padding:0 20px 20px;max-height:500px;overflow-y:auto"></div>
+    </div>
+
+    <!-- 원가 이력 모달 -->
+    <div class="modal" id="costHistoryModal" style="max-width:620px">
+        <div class="modal-header">
+            <h3>원가 변동 이력</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div style="padding:0 20px 8px">
+            <span id="costHistoryBlendName" style="font-size:18px;font-weight:700;color:var(--primary)"></span>
+        </div>
+        <!-- 선차트 -->
+        <div id="costChartWrap" style="padding:0 20px 16px;display:none">
+            <canvas id="costHistoryChart" height="140"
+                style="width:100%;border-radius:8px;background:rgba(255,255,255,0.04)"></canvas>
+        </div>
+        <!-- 테이블 -->
+        <div style="padding:0 20px 12px;max-height:300px;overflow-y:auto">
+            <table class="data-table" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>일시</th>
+                        <th style="text-align:right">원가 (원/kg)</th>
+                        <th>변경 사유</th>
+                    </tr>
+                </thead>
+                <tbody id="costHistoryBody"></tbody>
+            </table>
+            <div class="empty-state" id="costHistoryEmpty" style="display:none">원가 변동 이력이 없습니다</div>
+        </div>
+        <!-- 페이지네이션 -->
+        <div id="costHistoryPagination" style="display:none;padding:0 20px 16px;text-align:center">
+            <button class="btn btn-sm btn-outline" id="costHistPrev" onclick="costHistPage(-1)">◀ 이전</button>
+            <span id="costHistPageInfo" style="margin:0 12px;font-size:13px;color:var(--text-secondary)"></span>
+            <button class="btn btn-sm btn-outline" id="costHistNext" onclick="costHistPage(1)">다음 ▶</button>
+        </div>
+    </div>
+
+    <!-- 빠른 입고 모달 -->
+    <div class="modal" id="quickStockInModal">
+        <div class="modal-header">
+            <h3>📦 빠른 입고 등록</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitQuickStockIn(event)">
+            <input type="hidden" id="qsiBeanId">
+            <div class="form-group">
+                <label>생두</label>
+                <input type="text" id="qsiBeanName" readonly
+                    style="background:var(--bg-tertiary);color:var(--text-primary);font-weight:600">
+            </div>
+            <div class="form-group">
+                <label>입고일 *</label>
+                <input type="date" id="qsiDate" required>
+            </div>
+            <div class="form-group">
+                <label>수량 (kg) *</label>
+                <input type="number" id="qsiQuantity" step="0.1" min="0.1" required placeholder="입고 수량">
+            </div>
+            <div class="form-group">
+                <label>단가 (원/kg) *</label>
+                <input type="number" id="qsiPrice" step="1" min="1" required placeholder="kg당 단가">
+            </div>
+            <div class="form-group">
+                <label>메모</label>
+                <input type="text" id="qsiNote" placeholder="선택사항">
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-outline" onclick="closeModal()">취소</button>
+                <button type="submit" class="btn btn-primary">입고 등록</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- 생두사 모달 -->
+    <div class="modal" id="supplierModal">
+        <div class="modal-header">
+            <h3 id="supplierModalTitle">생두사 추가</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitSupplier(event)">
+            <input type="hidden" id="supplierId">
+            <div class="form-group">
+                <label>생두사명 *</label>
+                <input type="text" id="supplierName" required placeholder="업체명을 입력하세요">
+            </div>
+            <div class="form-group">
+                <label>연락처</label>
+                <input type="text" id="supplierContact" placeholder="전화번호">
+            </div>
+            <div class="form-group">
+                <label>비고</label>
+                <textarea id="supplierNote" rows="3" placeholder="메모"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </form>
+    </div>
+
+    <!-- 생두 모달 -->
+    <div class="modal" id="greenBeanModal">
+        <div class="modal-header">
+            <h3 id="greenBeanModalTitle">생두 추가</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitGreenBean(event)">
+            <input type="hidden" id="beanId">
+            <div class="form-group">
+                <label>생두명 *</label>
+                <input type="text" id="beanName" required placeholder="생두 이름">
+            </div>
+            <div class="form-group">
+                <label>공급업체 * (복수 선택 가능)</label>
+                <div id="beanSupplierList" class="checkbox-list">
+                    <!-- 체크박스 동적 생성 -->
+                </div>
+            </div>
+            <div class="form-group">
+                <label>가공방식</label>
+                <select id="beanProcessing">
+                    <option value="">선택하세요</option>
+                    <option value="Washed">Washed</option>
+                    <option value="Natural">Natural</option>
+                    <option value="Honey">Honey</option>
+                    <option value="Anaerobic">Anaerobic</option>
+                    <option value="Semi-Washed">Semi-Washed</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>단가 (원/kg)</label>
+                <input type="number" id="beanPrice" step="1" min="0" placeholder="0">
+            </div>
+            <div class="form-group">
+                <label>비고</label>
+                <textarea id="beanNote" rows="3" placeholder="메모"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </form>
+    </div>
+
+    <!-- 로스터 모달 -->
+    <div class="modal" id="roasterModal">
+        <div class="modal-header">
+            <h3 id="roasterModalTitle">로스터 추가</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitRoaster(event)">
+            <input type="hidden" id="roasterId">
+            <div class="form-group">
+                <label>로스터명 *</label>
+                <input type="text" id="roasterName" required placeholder="로스터 이름">
+            </div>
+            <div class="form-group">
+                <label>투입량 (kg) *</label>
+                <input type="number" id="roasterCapacity" step="0.1" min="0.1" required placeholder="50">
+            </div>
+            <div class="form-group">
+                <label>배출량 (kg) *</label>
+                <input type="number" id="roasterOutput" step="0.1" min="0.1" required placeholder="40">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </form>
+    </div>
+
+    <!-- 블렌딩 모달 -->
+    <div class="modal modal-lg" id="recipeModal">
+        <div class="modal-header">
+            <h3 id="recipeModalTitle">블렌딩 추가</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitRecipe(event)">
+            <input type="hidden" id="recipeId">
+            <div class="form-group">
+                <label>블렌딩명 *</label>
+                <input type="text" id="recipeName" required placeholder="시그니처 블렌드">
+            </div>
+            <div class="form-group">
+                <label>로스터 *</label>
+                <select id="recipeRoaster" required>
+                    <option value="">선택하세요</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>배출량(kg) <span style="color:var(--text-muted);font-weight:400;font-size:12px">— 미입력 시 로스터 기본값
+                        사용</span></label>
+                <input type="number" id="recipeOutputWeight" step="0.1" min="0" placeholder="예: 4.0">
+            </div>
+            <div class="form-group">
+                <label>태그</label>
+                <select id="recipeTag">
+                    <option value="">없음</option>
+                    <option value="blend">블렌드</option>
+                    <option value="discontinued">단종</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>설명</label>
+                <textarea id="recipeDesc" rows="2" placeholder="블렌딩 설명"></textarea>
+            </div>
+            <div class="form-group">
+                <label>배합 구성 <span class="ratio-total" id="ratioTotal">(합계: 0%)</span></label>
+                <div id="recipeItems"></div>
+                <button type="button" class="btn btn-sm btn-outline" onclick="addRecipeItem()">+ 생두 추가</button>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">저장</button>
+        </form>
+    </div>
+
+    <!-- 입고 모달 -->
+    <div class="modal" id="stockInModal">
+        <div class="modal-header">
+            <h3>입고 등록</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <form onsubmit="submitStockIn(event)">
+            <div class="form-group">
+                <label>입고일 *</label>
+                <input type="date" id="stockDate" required>
+            </div>
+            <div class="form-group">
+                <label>생두 *</label>
+                <select id="stockBean" required>
+                    <option value="">선택하세요</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>수량 (kg) *</label>
+                <input type="number" id="stockQty" step="0.1" min="0.1" required placeholder="0">
+            </div>
+            <div class="form-group">
+                <label>단가 (원/kg) *</label>
+                <input type="number" id="stockPrice" step="1" min="1" required placeholder="0">
+            </div>
+            <div class="form-group">
+                <label>비고</label>
+                <textarea id="stockNote" rows="2" placeholder="메모"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">입고 등록</button>
+        </form>
+    </div>
+
+
+
+
+
+
+
+    <!-- 메뉴 순서 설정 모달 -->
+    <div class="modal" id="menuOrderModal">
+        <div class="modal-content" style="max-width:400px">
+            <div class="modal-header">
+                <h3>메뉴 순서 설정</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <p style="padding:0 24px;color:var(--text-secondary);font-size:13px;margin:0">드래그하여 메뉴 순서를 변경하세요</p>
+            <div id="menuOrderList" style="padding:16px 24px;display:flex;flex-direction:column;gap:4px"></div>
+            <div style="padding:0 24px 24px;display:flex;gap:8px">
+                <button class="btn btn-block" onclick="resetMenuOrder()" style="flex:1">기본값 복원</button>
+                <button class="btn btn-block btn-primary" onclick="saveMenuOrder()" style="flex:1">저장</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 생산 일지 수정 모달 -->
+    <div class="modal-overlay" id="journalEditOverlay" onclick="closeJournalModal()"></div>
+    <div class="modal" id="journalEditModal" style="max-width:360px">
+        <div class="modal-header">
+            <h3>배치 수 수정</h3>
+            <button class="modal-close" onclick="closeJournalModal()">&times;</button>
+        </div>
+        <div style="padding:20px">
+            <div class="form-group">
+                <label>현재 배치 수</label>
+                <div id="journalEditCurrent" style="font-size:20px;font-weight:700;color:var(--text-primary)"></div>
+            </div>
+            <div class="form-group">
+                <label>변경할 배치 수</label>
+                <input type="number" id="journalEditInput" min="1" step="1" style="font-size:16px">
+            </div>
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:16px">투입량과 소비량이 자동으로 재계산됩니다</p>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn btn-outline" onclick="closeJournalModal()">취소</button>
+                <button class="btn btn-primary" onclick="confirmEditBatch()">수정</button>
+            </div>
+        </div>
+        <input type="hidden" id="journalEditLogId">
+    </div>
+
+    <!-- 생산 일지 삭제 모달 -->
+    <div class="modal-overlay" id="journalDeleteOverlay" onclick="closeJournalModal()"></div>
+    <div class="modal" id="journalDeleteModal" style="max-width:380px">
+        <div class="modal-header">
+            <h3>생산 기록 삭제</h3>
+            <button class="modal-close" onclick="closeJournalModal()">&times;</button>
+        </div>
+        <div style="padding:20px">
+            <p style="font-size:14px;color:var(--text-primary);margin-bottom:8px">이 생산 기록을 삭제하시겠습니까?</p>
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:20px">관련 소비량 데이터도 함께 삭제됩니다</p>
+            <div style="display:flex;gap:8px;justify-content:flex-end">
+                <button class="btn btn-outline" onclick="closeJournalModal()">취소</button>
+                <button class="btn" onclick="confirmDeleteEntry()"
+                    style="background:#ff6b6b;color:#fff;border:none;padding:8px 20px;border-radius:6px;cursor:pointer">삭제</button>
+            </div>
+        </div>
+        <input type="hidden" id="journalDeleteLogId">
+    </div>
+
+    <!-- 생두 대체 모달 -->
+    <div class="modal-overlay" id="beanReplaceOverlay" onclick="closeBeanReplaceModal()"></div>
+    <div class="modal" id="beanReplaceModal" style="max-width:420px">
+        <div class="modal-header">
+            <h3>생두 교체 필요</h3>
+            <button class="modal-close" onclick="closeBeanReplaceModal()">&times;</button>
+        </div>
+        <div class="modal-body" style="padding:20px">
+            <p id="beanReplaceMsg" style="font-size:13px;color:var(--text-secondary);margin-bottom:16px"></p>
+            <div id="beanReplaceRecipes" style="margin-bottom:16px"></div>
+            <div class="form-group">
+                <label>대체할 생두 선택</label>
+                <input type="text" id="beanReplaceSearch" class="form-control" placeholder="생두명 또는 생두사 검색..."
+                    autocomplete="off" oninput="filterBeanReplaceList()"
+                    onfocus="document.getElementById('beanReplaceList').style.display='block'">
+                <input type="hidden" id="beanReplaceSelect">
+                <div id="beanReplaceList"
+                    style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;margin-top:4px;display:none;background:var(--bg-elevated)">
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn" onclick="closeBeanReplaceModal()">취소</button>
+            <button class="btn btn-primary" onclick="confirmBeanReplace()">교체 후 비활성화</button>
+        </div>
+    </div>
+
+    <!-- 블렌딩 이력 모달 -->
+    <div class="modal" id="recipeHistoryModal"
+        style="max-width:600px;max-height:80vh;display:flex;flex-direction:column">
+        <div class="modal-header">
+            <h2 id="recipeHistoryTitle">블렌딩 변경 이력</h2>
+            <button class="modal-close" onclick="closeRecipeHistory()">✕</button>
+        </div>
+        <div class="modal-body" style="overflow-y:auto;flex:1">
+            <div id="recipeHistoryContent"></div>
+        </div>
+    </div>
+
+    <!-- 시장단가 수정 모달 -->
+    <div class="modal" id="mpEditModal" style="max-width:420px">
+        <div class="modal-header">
+            <h2 id="mpEditTitle">시세 수정</h2>
+            <button class="modal-close" onclick="closeMpEdit()">✕</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="mpEditId">
+            <input type="hidden" id="mpEditBean">
+            <input type="hidden" id="mpEditSupplier">
+            <input type="hidden" id="mpEditDate">
+            <div class="form-group" style="margin-bottom:16px">
+                <label style="display:block;font-size:13px;color:var(--text-secondary);margin-bottom:6px">단가
+                    (원/kg)</label>
+                <input type="number" id="mpEditPrice" min="1" step="100"
+                    style="width:100%;padding:10px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:14px">
+            </div>
+            <div class="form-group">
+                <label style="display:block;font-size:13px;color:var(--text-secondary);margin-bottom:6px">메모</label>
+                <textarea id="mpEditNote" rows="3"
+                    style="width:100%;padding:10px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:14px;resize:vertical"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeMpEdit()">취소</button>
+            <button class="btn btn-primary" onclick="saveMpEdit()">저장</button>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div class="toast-container" id="toastContainer">
+    </div>
+
+    <script src="/static/core.js?v=5"></script>
+    <script src="/static/dashboard.js?v=5"></script>
+    <script src="/static/green-beans.js?v=5"></script>
+    <script src="/static/roasters.js?v=5"></script>
+    <script src="/static/recipes.js?v=5"></script>
+    <script src="/static/closing.js?v=5"></script>
+    <script src="/static/simulation.js?v=5"></script>
+    <script src="/static/inventory.js?v=5"></script>
+    <script src="/static/journal.js?v=5"></script>
+    <script src="/static/analysis.js?v=5"></script>
+    <script src="/static/settings.js?v=5"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/static/chat.js?v=2"></script>
+
+    <!-- AI Chat Assistant -->
+    <button class="chat-float-btn" id="chatFloatBtn" onclick="toggleChat()" title="AI 어시스턴트">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+    </button>
+
+    <div class="chat-panel" id="chatPanel">
+        <div class="chat-header">
+            <div style="display:flex;align-items:center;gap:8px">
+                <span style="font-weight:600;font-size:14px">AI 어시스턴트</span>
+            </div>
+            <div style="display:flex;gap:4px">
+                <button class="chat-header-btn" onclick="clearChat()" title="대화 초기화">🗑</button>
+                <button class="chat-header-btn" onclick="toggleChat()" title="닫기">✕</button>
+            </div>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="chat-input-area">
+            <input type="text" id="chatInput" class="chat-input" placeholder="질문을 입력하세요..."
+                onkeydown="handleChatKey(event)" autocomplete="off">
+            <button class="chat-send-btn" onclick="sendChat()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
+        </div>
+    </div>
+</body>
+
+</html>

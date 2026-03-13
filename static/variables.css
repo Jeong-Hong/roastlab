@@ -1,0 +1,209 @@
+/* ============================================
+   ROAST LAB - 커피 로스팅 생산/재고 관리 시스템
+   다크 테마 + 골드 액센트 디자인 시스템
+   ============================================ */
+
+/* === CSS 변수 === */
+:root,
+[data-theme="dark"] {
+    color-scheme: dark;
+    /* Color tokens */
+    --bg-base: #111111;
+    --bg-surface: #1a1a1a;
+    --bg-elevated: #242424;
+    --bg-hover: #2a2a2a;
+    --bg-input: #1e1e1e;
+    --card-bg: #1a1a1a;
+    --border: #333333;
+    --border-light: #2a2a2a;
+    --text-primary: #C8C8C8;
+    --text-secondary: #b0b0b0;
+    --text-muted: #888888;
+    --gold: #c8a96e;
+    --gold-light: #d4bb85;
+    --gold-dark: #a88b4a;
+    --gold-bg: rgba(200, 169, 110, 0.1);
+    --gold-border: rgba(200, 169, 110, 0.3);
+    --gold-alpha-06: rgba(200, 169, 110, 0.06);
+    --gold-alpha-15: rgba(200, 169, 110, 0.15);
+    --success: #4ade80;
+    --error: #f87171;
+    --warning: #fbbf24;
+    --info: #60a5fa;
+    /* Utility color tokens (replace hardcoded rgba) */
+    --overlay-light: rgba(255, 255, 255, 0.04);
+    --overlay-lighter: rgba(255, 255, 255, 0.08);
+    --overlay-dark: rgba(0, 0, 0, 0.15);
+    --overlay-darker: rgba(0, 0, 0, 0.4);
+    --overlay-backdrop: rgba(0, 0, 0, 0.6);
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --border-faint: rgba(255, 255, 255, 0.03);
+    --text-on-accent: #111;
+    --text-on-dark: #fff;
+    /* Layout tokens */
+    --sidebar-width: 220px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.4);
+    --transition: all 0.2s ease;
+    /* Typography scale */
+    --text-xs: 0.786rem;   /* 11px */
+    --text-sm: 0.857rem;   /* 12px */
+    --text-base: 0.929rem; /* 13px */
+    --text-md: 1rem;       /* 14px */
+    --text-lg: 1.143rem;   /* 16px */
+    --text-xl: 1.286rem;   /* 18px */
+    --text-2xl: 2rem;      /* 28px */
+    /* Spacing scale (4px base) */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+    --space-12: 48px;
+    /* Focus ring */
+    --focus-ring: 0 0 0 2px var(--gold-bg);
+}
+
+/* Light Theme - warm cream tones with high contrast text */
+[data-theme="light"] {
+    color-scheme: light;
+    --bg-base: #EBE8E0;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F5F3EE;
+    --bg-hover: #E4E0D6;
+    --bg-input: #FFFFFF;
+    --card-bg: #FFFFFF;
+    --border: #C0BAA8;
+    --border-light: #D5D0C4;
+    --text-primary: #1A1A1A;
+    --text-secondary: #3D3D3D;
+    --text-muted: #6B6B6B;
+    --gold: #8B7332;
+    --gold-light: #A68A40;
+    --gold-dark: #6E5A28;
+    --gold-bg: rgba(139, 115, 50, 0.10);
+    --gold-border: rgba(139, 115, 50, 0.25);
+    --gold-alpha-06: rgba(139, 115, 50, 0.06);
+    --gold-alpha-15: rgba(139, 115, 50, 0.15);
+    --success: #15803D;
+    --error: #CC3333;
+    --warning: #A16B08;
+    --info: #2563EB;
+    --primary: #4338CA;
+    --overlay-light: rgba(0, 0, 0, 0.03);
+    --overlay-lighter: rgba(0, 0, 0, 0.05);
+    --overlay-dark: rgba(0, 0, 0, 0.06);
+    --overlay-darker: rgba(0, 0, 0, 0.12);
+    --overlay-backdrop: rgba(0, 0, 0, 0.5);
+    --border-subtle: rgba(0, 0, 0, 0.08);
+    --border-faint: rgba(0, 0, 0, 0.05);
+    --text-on-accent: #fff;
+    --text-on-dark: #fff;
+    --shadow: 0 1px 4px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+
+/* ── Light Theme: comprehensive overrides ── */
+[data-theme="light"] .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+}
+[data-theme="light"] .stat-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+}
+[data-theme="light"] .stat-label {
+    color: var(--text-secondary);
+}
+[data-theme="light"] .stat-value {
+    color: var(--text-primary);
+}
+[data-theme="light"] .stat-sub {
+    color: var(--text-muted);
+}
+[data-theme="light"] .nav-group-label {
+    color: var(--text-muted);
+}
+[data-theme="light"] .sidebar {
+    background: #F4F2EC;
+    border-right-color: var(--border);
+}
+[data-theme="light"] .sidebar .nav-item {
+    color: var(--text-secondary);
+}
+[data-theme="light"] .sidebar .nav-item:hover {
+    background: rgba(0,0,0,0.04);
+    color: var(--text-primary);
+}
+[data-theme="light"] .sidebar .nav-item.active {
+    background: var(--gold-bg);
+    color: var(--gold-dark);
+}
+[data-theme="light"] .logo-icon {
+    background: linear-gradient(135deg, var(--gold), var(--gold-dark)) !important;
+    color: #fff !important;
+}
+[data-theme="light"] .sidebar-footer {
+    border-top-color: var(--border-light);
+}
+[data-theme="light"] .data-table th {
+    background: #EDEAE2 !important;
+    color: var(--text-secondary);
+    border-bottom: 2px solid var(--border);
+}
+[data-theme="light"] .data-table td {
+    border-bottom-color: var(--border-light);
+}
+[data-theme="light"] .btn {
+    border-color: var(--border) !important;
+}
+[data-theme="light"] input,
+[data-theme="light"] select,
+[data-theme="light"] textarea {
+    background: var(--bg-input) !important;
+    border-color: var(--border) !important;
+    color: var(--text-primary) !important;
+}
+[data-theme="light"] .toast.success {
+    background: #166534;
+}
+[data-theme="light"] .toast.error {
+    background: #991B1B;
+}
+/* Fix inline rgba(255,...) patterns in light mode */
+[data-theme="light"] [style*="rgba(255,255,255"] {
+    background-color: rgba(0,0,0,0.04) !important;
+    border-color: var(--border) !important;
+}
+[data-theme="light"] button[style*="rgba(255,255,255"] {
+    background: rgba(0,0,0,0.05) !important;
+    border-color: var(--border) !important;
+    color: var(--text-secondary) !important;
+}
+[data-theme="light"] ::-webkit-scrollbar-track {
+    background: var(--bg-base);
+}
+[data-theme="light"] ::-webkit-scrollbar-thumb {
+    background: #C0BAA8;
+}
+/* Fix inline badge colors for light theme */
+[data-theme="light"] .badge-active {
+    background: rgba(26, 141, 64, 0.12) !important;
+    color: #166534 !important;
+}
+[data-theme="light"] .badge-inactive {
+    background: rgba(204, 51, 51, 0.1) !important;
+    color: #991B1B !important;
+}
+[data-theme="light"] .page-header h1 {
+    color: var(--text-primary);
+}
+

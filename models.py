@@ -1,0 +1,304 @@
+"""
+SQLAlchemy 데이터 모델 정의
+커피 로스팅 생산/재고 관리 시스템의 모든 테이블
+"""
+from datetime import date, datetime
+from sqlalchemy import (
+    Column, Integer, String, Float, Boolean, Date, DateTime,
+    ForeignKey, Text, UniqueConstraint, func
+)
+from sqlalchemy.orm import relationship
+from database import Base
+
+
+class Supplier(Base):
+    """생두사 (Green Bean Supplier)"""
+    __tablename__ = "suppliers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False, unique=True)
+    contact = Column(String(100), default="")
+    note = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    green_beans = relationship("GreenBean", back_populates="supplier")
+
+
+class GreenBeanSupplier(Base):
+    """생두-생두사 다대다 연결 테이블"""
+    __tablename__ = "green_bean_suppliers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=False, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+
+
+class GreenBean(Base):
+    """생두 (Green Bean)"""
+    __tablename__ = "green_beans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True, index=True)  # 레거시 호환 (첫번째 생두사)
+    name = Column(String(100), nullable=False)
+    processing_method = Column(String(50), nullable=True)  # 가공방식 (Washed, Natural 등)
+    price_per_kg = Column(Float, default=0)  # 참고 가격 (최신 입고가로 자동 갱신)
+    is_active = Column(Boolean, default=False)
+    inherited_daily_avg = Column(Float, nullable=True)  # 대체 시 이전 생두에서 이어받은 일평균 소비량(kg)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    supplier = relationship("Supplier", back_populates="green_beans")
+    suppliers = relationship("Supplier", secondary="green_bean_suppliers", viewonly=True)
+    recipe_items = relationship("RecipeItem", back_populates="green_bean")
+    stock_ins = relationship("StockIn", back_populates="green_bean")
+    daily_consumptions = relationship("DailyConsumption", back_populates="green_bean")
+    monthly_closings = relationship("MonthlyClosing", back_populates="green_bean")
+    simulation_items = relationship("SimulationItem", back_populates="green_bean")
+
+
+class Roaster(Base):
+    """로스터 (Roasting Machine)"""
+    __tablename__ = "roasters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False, unique=True)
+    batch_weight_kg = Column(Float, nullable=False)  # 배치당 투입량(kg)
+    output_weight_kg = Column(Float, nullable=False, default=0)  # 배치당 배출량(kg)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    recipes = relationship("BlendRecipe", back_populates="roaster")
+    simulations = relationship("Simulation", back_populates="roaster")
+
+
+class BlendRecipe(Base):
+    """블렌딩 레시피"""
+    __tablename__ = "blend_recipes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    description = Column(Text, default="")  # 레시피 설명
+    roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False, index=True)
+    is_active = Column(Boolean, default=True)
+    tag = Column(String(20), nullable=True, default=None)  # 'blend', 'discontinued', null
+    output_weight_kg = Column(Float, nullable=True, default=None)  # 블렌딩별 배출량(kg), null이면 로스터 기본값 사용
+    sort_order = Column(Integer, default=0)  # 정렬 순서 (낮을수록 먼저)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    roaster = relationship("Roaster", back_populates="recipes")
+    items = relationship("RecipeItem", back_populates="recipe", cascade="all, delete-orphan")
+    production_logs = relationship("ProductionLog", back_populates="recipe")
+
+
+class RecipeItem(Base):
+    """레시피 배합 항목 (생두별 배합비)"""
+    __tablename__ = "recipe_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False, index=True)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=False, index=True)
+    ratio_pct = Column(Float, nullable=False)  # 배합비(%)
+
+    # 관계
+    recipe = relationship("BlendRecipe", back_populates="items")
+    green_bean = relationship("GreenBean", back_populates="recipe_items")
+
+
+class ProductionLog(Base):
+    """생산 기록"""
+    __tablename__ = "production_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    production_date = Column(Date, nullable=False, default=date.today, index=True)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False, index=True)
+    batch_count = Column(Integer, nullable=False)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    recipe = relationship("BlendRecipe", back_populates="production_logs")
+    consumptions = relationship("DailyConsumption", back_populates="production_log", cascade="all, delete-orphan")
+
+
+class StockIn(Base):
+    """입고 기록"""
+    __tablename__ = "stock_ins"
+
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, default=date.today, index=True)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=False, index=True)
+    quantity_kg = Column(Float, nullable=False)
+    price_per_kg = Column(Float, nullable=False)  # 입고 시점 단가
+    total_price = Column(Float, nullable=False)    # 총액 (quantity × price)
+    note = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    green_bean = relationship("GreenBean", back_populates="stock_ins")
+
+
+class DailyConsumption(Base):
+    """일일 소비 기록 (생산 시 자동 생성)"""
+    __tablename__ = "daily_consumptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    production_log_id = Column(Integer, ForeignKey("production_logs.id"), nullable=False, index=True)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=False, index=True)
+    quantity_kg = Column(Float, nullable=False)  # 소비량(kg)
+    ratio_pct = Column(Float, nullable=True)     # 생산 시점 배합비(%) 스냅샷
+
+    # 관계
+    production_log = relationship("ProductionLog", back_populates="consumptions")
+    green_bean = relationship("GreenBean", back_populates="daily_consumptions")
+
+
+class MonthlyClosing(Base):
+    """월말 결산"""
+    __tablename__ = "monthly_closings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    year = Column(Integer, nullable=False, index=True)
+    month = Column(Integer, nullable=False, index=True)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=False, index=True)
+    system_stock = Column(Float, default=0)           # 기재고 (시스템 계산)
+    actual_stock = Column(Float, nullable=True)        # 실재고 (수기 입력)
+    variance = Column(Float, default=0)                # 오차 = 기재고 - 실재고
+    accounting_consumption = Column(Float, default=0)  # 회계반영 소비량
+    carryover = Column(Float, default=0)               # 익월이월 = 실재고
+    is_confirmed = Column(Boolean, default=False)      # 결산 확정 여부
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    green_bean = relationship("GreenBean", back_populates="monthly_closings")
+
+    __table_args__ = (
+        UniqueConstraint('year', 'month', 'green_bean_id', name='uq_closing_period_bean'),
+    )
+
+
+class MonthlyClosingCoffee(Base):
+    """월말 결산 - 원두(완제품)"""
+    __tablename__ = "monthly_closings_coffee"
+
+    id = Column(Integer, primary_key=True, index=True)
+    year = Column(Integer, nullable=False, index=True)
+    month = Column(Integer, nullable=False, index=True)
+    system_production = Column(Float, default=0)        # 기생산량 (시스템 계산)
+    actual_stock = Column(Float, nullable=True)          # 실생산재고 (수기 입력)
+    variance = Column(Float, default=0)                  # 오차 = 기생산량 - 실생산재고
+    is_confirmed = Column(Boolean, default=False)        # 결산 확정 여부
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint('year', 'month', name='uq_closing_coffee_period'),
+    )
+
+
+class Simulation(Base):
+    """R&D 블렌딩 시뮬레이션"""
+    __tablename__ = "simulations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(200), nullable=False)
+    base_recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=True)
+    roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False)
+    status = Column(String(20), default="실험중")  # 실험중 / 채택 / 폐기
+    note = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    base_recipe = relationship("BlendRecipe")
+    roaster = relationship("Roaster", back_populates="simulations")
+    items = relationship("SimulationItem", back_populates="simulation", cascade="all, delete-orphan")
+
+
+class SimulationItem(Base):
+    """시뮬레이션 배합 항목"""
+    __tablename__ = "simulation_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    simulation_id = Column(Integer, ForeignKey("simulations.id"), nullable=False)
+    green_bean_id = Column(Integer, ForeignKey("green_beans.id"), nullable=True)
+    ratio_pct = Column(Float, nullable=False)  # 배합비(%)
+    custom_bean_name = Column(String(100), nullable=True)  # 직접입력 생두명
+    custom_price_per_kg = Column(Float, nullable=True)  # 직접입력 단가
+
+    # 관계
+    simulation = relationship("Simulation", back_populates="items")
+    green_bean = relationship("GreenBean", back_populates="simulation_items")
+
+
+class AuditLog(Base):
+    """변경 이력 로그"""
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    entity_type = Column(String(50), nullable=False, index=True)   # "green_bean" 등
+    entity_id = Column(Integer, nullable=True)          # 대상 ID
+    entity_name = Column(String(200), default="")       # 대상 이름 (표시용)
+    action = Column(String(50), nullable=False, index=True)         # create/update/price_change/supplier_change/toggle_active
+    detail = Column(Text, default="")                   # 변경 상세 내용
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now(), index=True)
+
+
+class CostHistory(Base):
+    """레시피 원가 변동 이력"""
+    __tablename__ = "cost_history"
+
+    id = Column(Integer, primary_key=True, index=True)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False, index=True)
+    cost_per_kg = Column(Float, nullable=False)          # 해당 시점의 원가
+    reason = Column(String(300), default="")              # 변경 사유
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    # 관계
+    recipe = relationship("BlendRecipe", backref="cost_history")
+
+
+class GreenBeanPriceLog(Base):
+    """생두 시세 기록 (시장단가 조사)"""
+    __tablename__ = "green_bean_price_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    green_bean_name = Column(String(100), nullable=False)   # 생두명 (텍스트)
+    supplier_name = Column(String(100), nullable=False)     # 생두사명 (텍스트)
+    survey_date = Column(Date, nullable=False, index=True)
+    price_per_kg = Column(Float, nullable=False)
+    note = Column(Text, default="")
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint('green_bean_name', 'supplier_name', 'survey_date',
+                         name='uq_price_log_bean_supplier_date'),
+    )
+
+
+class DailyShipment(Base):
+    """일일 원두 출고량"""
+    __tablename__ = "daily_shipments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    shipment_date = Column(Date, nullable=False, unique=True)  # 날짜당 1건
+    quantity_kg = Column(Float, nullable=False, default=0)  # 출고량(kg)
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class TodoItem(Base):
+    """대시보드 To-Do 항목"""
+    __tablename__ = "todo_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    content = Column(Text, nullable=False)
+    is_done = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+
+class AppSettings(Base):
+    """앱 설정 (key-value 저장소)"""
+    __tablename__ = "app_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    key = Column(String(100), nullable=False, unique=True)
+    value = Column(Text, default="")
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)

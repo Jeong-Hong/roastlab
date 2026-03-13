@@ -1,0 +1,50 @@
+"""Tests for To-Do API."""
+from tests.conftest import HEADERS
+
+
+class TestTodoCRUD:
+    """To-Do create, read, update, delete tests."""
+
+    def test_create_todo(self, client):
+        resp = client.post("/api/todos/", json={
+            "content": "테스트 할 일",
+        }, headers=HEADERS)
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["content"] == "테스트 할 일"
+        assert data["is_done"] is False
+
+    def test_list_todos(self, client):
+        client.post("/api/todos/", json={"content": "리스트 테스트"}, headers=HEADERS)
+        resp = client.get("/api/todos/", headers=HEADERS)
+        assert resp.status_code == 200
+        assert len(resp.json()) >= 1
+
+    def test_toggle_todo_done(self, client):
+        create = client.post("/api/todos/", json={"content": "토글 테스트"}, headers=HEADERS)
+        todo_id = create.json()["id"]
+        # Mark as done
+        resp = client.put(f"/api/todos/{todo_id}", json={
+            "is_done": True,
+        }, headers=HEADERS)
+        assert resp.status_code == 200
+        assert resp.json()["is_done"] is True
+
+    def test_update_todo_content(self, client):
+        create = client.post("/api/todos/", json={"content": "수정 전"}, headers=HEADERS)
+        todo_id = create.json()["id"]
+        resp = client.put(f"/api/todos/{todo_id}", json={
+            "content": "수정 후",
+        }, headers=HEADERS)
+        assert resp.status_code == 200
+        assert resp.json()["content"] == "수정 후"
+
+    def test_delete_todo(self, client):
+        create = client.post("/api/todos/", json={"content": "삭제 테스트"}, headers=HEADERS)
+        todo_id = create.json()["id"]
+        resp = client.delete(f"/api/todos/{todo_id}", headers=HEADERS)
+        assert resp.status_code == 200
+
+    def test_delete_todo_not_found(self, client):
+        resp = client.delete("/api/todos/99999", headers=HEADERS)
+        assert resp.status_code == 404

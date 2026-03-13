@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Database
+*.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+
+# Backups
+backups/
+
+# Temp/debug files
+api_result.txt
+*.json
+!package.json
+
+# Pytest
+.pytest_cache/
+
+# Migration scripts (one-time use)
+migrate_*.py
+
+# Backup files
+*.bak
