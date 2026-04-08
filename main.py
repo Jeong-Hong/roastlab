@@ -2,11 +2,11 @@
 ROAST LAB - 커피 로스팅 생산/재고 관리 시스템
 FastAPI 앱 진입점
 """
-from contextlib import asynccontextmanager
 import logging
 import os
 import time
 import traceback
+from contextlib import asynccontextmanager
 
 from logging_config import setup_logging
 
@@ -15,20 +15,15 @@ setup_logging()
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from database import engine, Base
 from backup import create_backup, list_backups, start_daily_backup_scheduler
 from config import settings as app_settings
+from database import Base, engine
 
 # 테이블 자동 생성
-from models import (
-    Supplier, GreenBean, GreenBeanSupplier, Roaster, BlendRecipe, RecipeItem,
-    ProductionLog, StockIn, DailyConsumption, MonthlyClosing,
-    Simulation, SimulationItem, AuditLog, CostHistory, GreenBeanPriceLog,
-    TodoItem, AppSettings, ShipmentNameMapping, ShipmentDetail
-)
+
 Base.metadata.create_all(bind=engine)
 
 # 기존 테이블에 누락된 컬럼 자동 추가
@@ -56,11 +51,30 @@ _ensure_columns()
 
 # 라우터 임포트
 from routers import (
-    suppliers, green_beans, roasters, recipes,
-    forecast, shipment, production, stock, closing, closing_coffee, closing_excel,
-    simulation, dashboard, ticker, audit_log,
-    consumption_analysis, cost_analysis, journal, market_price, todos, settings,
-    chat, shipment_upload, roasting
+    audit_log,
+    chat,
+    closing,
+    closing_coffee,
+    closing_excel,
+    consumption_analysis,
+    cost_analysis,
+    dashboard,
+    forecast,
+    green_beans,
+    journal,
+    market_price,
+    production,
+    recipes,
+    roasters,
+    roasting,
+    settings,
+    shipment,
+    shipment_upload,
+    simulation,
+    stock,
+    suppliers,
+    ticker,
+    todos,
 )
 
 logger = logging.getLogger("roastlab")
