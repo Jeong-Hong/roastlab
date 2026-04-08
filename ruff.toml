@@ -1,0 +1,40 @@
+# Ruff 린터 설정
+# 기존 코드에 맞춰 느슨하게 시작, 점진적으로 강화
+
+target-version = "py310"
+line-length = 120
+
+[lint]
+# 활성화할 규칙
+select = [
+    "E",    # pycodestyle 에러
+    "F",    # pyflakes (미사용 import, 정의 안 된 변수 등)
+    "W",    # pycodestyle 경고
+    "I",    # isort (import 정렬)
+    "S",    # bandit (보안 취약점)
+    "B",    # bugbear (흔한 버그 패턴)
+]
+
+# 현재 코드에서 너무 많이 잡히는 것들은 점진적으로 활성화
+ignore = [
+    "E402",   # module-import-not-at-top-of-file (main.py 등에서 발생)
+    "E712",   # true-false-comparison (SQLAlchemy에서 == True 사용 필요)
+    "E741",   # ambiguous-variable-name (l, O 등 — 기존 코드 유지)
+    "S101",   # assert 사용 (테스트에서 필요)
+    "S104",   # 0.0.0.0 바인딩 (로컬 개발용)
+    "S608",   # SQL injection (SQLAlchemy 파라미터 쿼리 사용 중이므로 무시)
+    "B008",   # function-call-in-default-argument (FastAPI Depends() 패턴)
+    "E501",   # line-too-long (120자 초과 — 점진적으로 수정)
+]
+
+# 자동 수정 가능한 것들
+fixable = ["ALL"]
+
+[lint.per-file-ignores]
+# 테스트 파일은 보안 규칙 완화
+"tests/*" = ["S"]
+"routers/chat.py" = ["S110", "S310"]  # 내부 API 호출 + 예외 무시 의도적
+
+[format]
+quote-style = "double"
+indent-style = "space"
