@@ -2,21 +2,20 @@
 Test configuration and shared fixtures.
 Uses an in-memory SQLite database so production data is never touched.
 """
-import sys
 import os
+import sys
 
 # Ensure the project root is importable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base, get_db
 from main import app
-
 
 # In-memory SQLite using StaticPool (Windows compatible)
 test_engine = create_engine(
