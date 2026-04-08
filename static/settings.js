@@ -14,7 +14,7 @@ async function getSavedMenuOrder() {
 // Group mapping: each tab belongs to a group
 const TAB_GROUP_MAP = {
     'dashboard': '메인',
-    'production': '생산', 'journal': '생산', 'forecast': '생산',
+    'production': '생산', 'roasting': '생산', 'roasting-records': '생산', 'journal': '생산', 'forecast': '생산',
     'green-beans': '관리', 'recipes': '관리', 'suppliers': '관리',
     'roasters': '관리', 'stock': '관리', 'inventory': '관리',
     'cost': '분석', 'market-price': '분석', 'consumption': '분석', 'closing': '분석',
@@ -181,147 +181,194 @@ function mpSyncDate() {
     document.getElementById('mpDate').value = `${_mpYear}-${mm}-${dd}`;
 }
 
-let _mpCurrentView = 'list'; // 기본 뷰: 일자별 목록
+// 시장단가 전체 데이터 캐시 (뷰 간 공유)
+let _mpAllLogs = [];
 
 async function loadMarketPrice() {
-    // 커스텀 날짜 피커 초기화
     if (!document.getElementById('mpDate').value) {
         mpInitDatePicker();
     }
-    // 일자 변경 이벤트 연결
     document.getElementById('mpDay').onchange = mpSyncDate;
-    // 현재 뷰에 맞는 데이터 로드
-    if (_mpCurrentView === 'list') {
-        await Promise.all([loadPriceList(), loadMpRecentList()]);
-    } else {
-        await Promise.all([loadPriceCompare(), loadMpRecentList()]);
-    }
+    await Promise.all([loadMpViews(), loadMpRecentList()]);
 }
 
-// ── 뷰 전환 ──
-function switchMpView(view) {
-    _mpCurrentView = view;
-    // 버튼 토글
-    document.getElementById('mpViewList').classList.toggle('active', view === 'list');
-    document.getElementById('mpViewCompare').classList.toggle('active', view === 'compare');
-    // 뷰 컨테이너 토글
-    document.getElementById('mpListView').style.display = view === 'list' ? '' : 'none';
-    document.getElementById('mpCompareView').style.display = view === 'compare' ? '' : 'none';
-    // 날짜 피커 토글
-    document.getElementById('mpListDatePicker').style.display = view === 'list' ? 'flex' : 'none';
-    document.getElementById('mpCompareDatePicker').style.display = view === 'compare' ? 'flex' : 'none';
-    // 데이터 로드
-    if (view === 'list') loadPriceList();
-    else loadPriceCompare();
+function _extractCountry(beanName) {
+    return (beanName || '').split(/\s+/)[0] || '기타';
 }
 
-// ── 일자별 목록 뷰 ──
-async function loadPriceList() {
-    const dateSel = document.getElementById('mpListDate');
-    const selectedDate = dateSel.value;
-
+// ── 전체 데이터 로드 + 생두별 카드 렌더 ──
+async function loadMpViews() {
     try {
-        // 날짜 드롭다운 갱신
-        const dates = await api('/api/market-price/dates');
-        const curVal = selectedDate;
-        dateSel.innerHTML = '<option value="">전체 일자</option>' +
-            (dates || []).map(d => `<option value="${d}" ${d === curVal ? 'selected' : ''}>${d}</option>`).join('');
+        const dates = await api('/api/market-price/dates') || [];
+        const dateCount = parseInt(document.getElementById('mpDateCount').value) || 0;
+        const visibleDates = dateCount > 0 ? dates.slice(0, dateCount) : dates;
 
-        // 데이터 로드
-        let url = '/api/market-price/';
-        if (selectedDate) url += `?survey_date=${selectedDate}`;
-        const logs = await api(url);
+        // 전체 데이터 로드
+        _mpAllLogs = await api('/api/market-price/') || [];
 
-        // Populate supplier dropdown
-        const supplierSel = document.getElementById('mpListSupplier');
-        const curSupplier = supplierSel.value;
-        const suppliers = [...new Set((logs || []).map(l => l.supplier_name))].sort((a, b) => a.localeCompare(b, 'ko'));
-        supplierSel.innerHTML = '<option value="">전체 생두사</option>' +
-            suppliers.map(s => `<option value="${s}" ${s === curSupplier ? 'selected' : ''}>${s}</option>`).join('');
+        loadMpBeanCards(visibleDates);
+        loadMpDetailView('');
+    } catch (e) {}
+}
 
-        // Apply supplier filter
-        const selectedSupplier = supplierSel.value;
-        const filteredLogs = selectedSupplier ? (logs || []).filter(l => l.supplier_name === selectedSupplier) : (logs || []);
+// ── 생두별 카드 (공급사별 가격 태그 리스트) ──
+function loadMpBeanCards(visibleDates) {
+    const container = document.getElementById('mpCompareContainer');
+    const empty = document.getElementById('mpCompareEmpty');
+    const logs = _mpAllLogs;
 
-        const container = document.getElementById('mpListCards');
-        const empty = document.getElementById('mpListEmpty');
+    if (!logs || logs.length === 0) {
+        container.innerHTML = '';
+        empty.style.display = 'block';
+        return;
+    }
+    empty.style.display = 'none';
 
-        if (!filteredLogs || filteredLogs.length === 0) {
-            container.innerHTML = '';
-            empty.style.display = 'block';
-            return;
-        }
-        empty.style.display = 'none';
+    // \uC0DD\uB450\uBCC4 \uADF8\uB8F9\uD551
+    const beanMap = {};
+    logs.forEach(l => {
+        if (!beanMap[l.green_bean_name]) beanMap[l.green_bean_name] = [];
+        beanMap[l.green_bean_name].push(l);
+    });
 
-        // 일자별 그룹핑
-        const grouped = {};
-        filteredLogs.forEach(l => {
-            const d = l.survey_date;
-            if (!grouped[d]) grouped[d] = [];
-            grouped[d].push(l);
-        });
-        const sortedDates = Object.keys(grouped).sort().reverse();
+    const beanNames = Object.keys(beanMap).sort((a, b) => a.localeCompare(b, 'ko'));
 
-        container.innerHTML = sortedDates.map(dt => {
-            const items = grouped[dt];
-            // 생두별 그룹핑
-            const beanGroups = {};
-            items.forEach(it => {
-                if (!beanGroups[it.green_bean_name]) beanGroups[it.green_bean_name] = [];
-                beanGroups[it.green_bean_name].push(it);
-            });
-            const beanNames = Object.keys(beanGroups).sort((a, b) => a.localeCompare(b, 'ko'));
+    container.innerHTML = beanNames.map(beanName => {
+        const items = beanMap[beanName];
+        const suppliers = [...new Set(items.map(i => i.supplier_name))].sort((a, b) => a.localeCompare(b, 'ko'));
 
-            const rowsHtml = beanNames.map(beanName => {
-                const beanItems = beanGroups[beanName].sort((a, b) => a.price_per_kg - b.price_per_kg);
-                const minPrice = Math.min(...beanItems.map(i => i.price_per_kg));
-                const hasMultiple = beanItems.length > 1;
+        const beanDates = [...new Set(items.map(i => i.survey_date))].sort((a, b) => b.localeCompare(a));
+        const dateCols = visibleDates.filter(d => beanDates.includes(d));
+        if (dateCols.length === 0 && visibleDates.length > 0) return '';
+        const finalDates = dateCols.length > 0 ? dateCols : beanDates;
 
-                return beanItems.map(it => {
-                    const isMin = hasMultiple && it.price_per_kg === minPrice;
-                    return `
-                        <tr${isMin ? ' style="background:rgba(78,205,196,0.08)"' : ''}>
-                            <td style="font-weight:500">${it.green_bean_name}</td>
-                            <td>${it.supplier_name}${isMin ? ' <span style="color:#4ecdc4;font-size:11px">★최저</span>' : ''}</td>
-                            <td style="text-align:right;font-weight:600;color:var(--gold)">${formatNumber(it.price_per_kg)}</td>
-                            <td class="mp-note-cell" style="max-width:200px" onmouseenter="showMpTooltip(event, this)" onmouseleave="hideMpTooltip()" data-note="${(it.note || '').replace(/"/g, '&quot;')}">${it.note || ''}</td>
-                            <td style="text-align:center;white-space:nowrap">
-                                <button class="btn-icon" onclick="editPriceLog(${it.id}, '${it.green_bean_name.replace(/'/g, "\\'")}','${it.supplier_name.replace(/'/g, "\\'")}','${it.survey_date}',${it.price_per_kg},'${(it.note || '').replace(/'/g, "\\'")}')" title="수정" style="color:var(--info);font-size:12px;margin-right:4px">✏</button>
-                                <button class="btn-icon" onclick="deletePriceLog(${it.id})" title="삭제" style="color:var(--error);font-size:12px">✕</button>
-                            </td>
-                        </tr>`;
-                }).join('');
-            }).join('');
+        const priceMap = {};
+        items.forEach(it => { priceMap[`${it.supplier_name}|${it.survey_date}`] = it; });
 
-            return `
-                <div class="card" style="padding:0;overflow:visible;margin-bottom:16px">
-                    <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
-                        <h4 style="margin:0;font-size:15px;color:var(--text-primary)">${dt}</h4>
-                        <span style="font-size:12px;color:var(--text-muted)">${items.length}건</span>
-                    </div>
-                    <table class="data-table" style="margin:0;border-radius:0;table-layout:fixed;width:100%">
-                        <colgroup>
-                            <col style="width:22%">
-                            <col style="width:20%">
-                            <col style="width:18%">
-                            <col>
-                            <col style="width:80px">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th>생두명</th>
-                                <th>생두사</th>
-                                <th style="text-align:right">단가(원/kg)</th>
-                                <th>메모</th>
-                                <th style="width:80px"></th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
-                </div>`;
+        // \uCD5C\uC2E0 \uB0A0\uC9DC \uAE30\uC900 \uCD5C\uC800\uAC00
+        const latestDate = finalDates[0];
+        const latestPrices = suppliers.map(s => priceMap[`${s}|${latestDate}`]?.price_per_kg).filter(p => p != null);
+        const latestMin = latestPrices.length > 1 ? Math.min(...latestPrices) : null;
+
+        const rowsHtml = suppliers.map((supplier, si) => {
+            const tagsHtml = finalDates.map((d, di) => {
+                const it = priceMap[`${supplier}|${d}`];
+                if (!it) return '';
+
+                const price = it.price_per_kg;
+                const isLatest = di === 0;
+                const isMin = isLatest && latestMin != null && price === latestMin;
+
+                // \uBCC0\uB3D9\uB960: \uB2E4\uC74C \uB0A0\uC9DC \uB300\uBE44
+                let changeHtml = '';
+                if (di < finalDates.length - 1) {
+                    const prevIt = priceMap[`${supplier}|${finalDates[di + 1]}`];
+                    if (prevIt && prevIt.price_per_kg) {
+                        const pct = ((price - prevIt.price_per_kg) / prevIt.price_per_kg * 100).toFixed(1);
+                        if (pct != 0) {
+                            const color = pct > 0 ? '#e74c3c' : '#2ba89a';
+                            const arrow = pct > 0 ? '\u25B2' : '\u25BC';
+                            changeHtml = `<span style="font-size:10px;font-weight:600;color:${color};margin-left:2px">${arrow}${Math.abs(pct)}%</span>`;
+                        }
+                    }
+                }
+
+                const minBadge = isMin ? '<span style="color:#2ba89a;font-size:10px;font-weight:700;margin-left:2px">\u2605</span>' : '';
+                const noteHtml = it.note ? `<span class="mp-memo-icon" data-note="${it.note.replace(/"/g, '&quot;')}" onmouseenter="showMpTooltip(event,this)" onmouseleave="hideMpTooltip()" style="cursor:help;color:var(--info);font-size:11px;margin-left:2px">\uD83D\uDCDD</span>` : '';
+                const dateShort = d.substring(5);
+
+                if (isLatest) {
+                    const minBg = isMin ? 'background:rgba(43,168,154,0.12);border-color:rgba(43,168,154,0.3);' : '';
+                    return `<span style="display:inline-flex;align-items:baseline;gap:6px;padding:4px 12px;border-radius:6px;border:1px solid var(--border);${minBg}">
+                        <span style="font-size:11px;font-weight:600;color:var(--text-secondary);background:var(--overlay-lighter);padding:1px 6px;border-radius:4px">${dateShort}</span>
+                        <span style="font-size:15px;font-weight:700;color:var(--gold)">${formatNumber(price)}</span>${minBadge}${changeHtml}${noteHtml}
+                    </span>`;
+                } else {
+                    return `<span style="display:inline-flex;align-items:baseline;gap:6px;padding:4px 10px;border-radius:6px;background:var(--overlay-light)">
+                        <span style="font-size:10px;font-weight:600;color:var(--text-secondary);background:var(--overlay-lighter);padding:1px 5px;border-radius:3px">${dateShort}</span>
+                        <span style="font-size:13px;font-weight:600;color:var(--text-secondary)">${formatNumber(price)}</span>${changeHtml}${noteHtml}
+                    </span>`;
+                }
+            }).filter(h => h).join('');
+
+            const rowBorder = si < suppliers.length - 1 ? 'border-bottom:1px solid var(--border-light);' : '';
+            return `<div style="display:flex;align-items:center;gap:12px;padding:10px 18px;${rowBorder}">
+                <span style="font-size:13px;font-weight:600;color:var(--text-primary);min-width:60px">${supplier}</span>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">${tagsHtml}</div>
+            </div>`;
         }).join('');
 
-    } catch (e) { /* api()에서 토스트 */ }
+        const escapedName = beanName.replace(/'/g, "\\'");
+        return `
+            <div class="card" style="padding:0;overflow:visible;margin-bottom:12px;cursor:pointer" onclick="onMpBeanClick('${escapedName}')">
+                <div style="padding:12px 18px;border-bottom:1px solid var(--border);display:flex;align-items:baseline;gap:8px">
+                    <span style="font-size:15px;font-weight:700;color:var(--text-primary)">${beanName}</span>
+                    <span style="font-size:11px;color:var(--text-muted)">${suppliers.length}\uAC1C \uC5C5\uCCB4</span>
+                </div>
+                ${rowsHtml}
+            </div>`;
+    }).filter(h => h).join('');
+}
+
+// ── 상세 관리 테이블 (메모 + 수정/삭제) ──
+function loadMpDetailView(filterBean) {
+    const card = document.getElementById('mpDetailCard');
+    const body = document.getElementById('mpDetailBody');
+    const filterSel = document.getElementById('mpDetailFilter');
+    const logs = _mpAllLogs;
+
+    if (!logs || logs.length === 0) {
+        card.style.display = 'none';
+        return;
+    }
+    card.style.display = '';
+
+    const beanNames = [...new Set(logs.map(l => l.green_bean_name))].sort((a, b) => a.localeCompare(b, 'ko'));
+    const curFilter = filterBean !== undefined ? filterBean : filterSel.value;
+    filterSel.innerHTML = '<option value="">전체 생두</option>' +
+        beanNames.map(n => `<option value="${n}" ${n === curFilter ? 'selected' : ''}>${n}</option>`).join('');
+
+    const filtered = curFilter ? logs.filter(l => l.green_bean_name === curFilter) : logs;
+
+    if (filtered.length === 0) {
+        body.innerHTML = '<div class="empty-state" style="padding:20px">해당 생두의 시세 데이터가 없습니다</div>';
+        return;
+    }
+
+    const rowsHtml = filtered.map(it => {
+        const price = it.price_per_kg;
+        return `<tr>
+            <td style="font-weight:500;padding:10px 14px">${it.green_bean_name}</td>
+            <td style="padding:10px 14px;color:var(--text-muted);font-size:12px">${it.survey_date}</td>
+            <td style="padding:10px 14px">${it.supplier_name}</td>
+            <td style="text-align:right;padding:10px 14px;font-weight:600;color:var(--gold)">${formatNumber(price)}</td>
+            <td style="padding:10px 14px;color:var(--text-secondary);font-size:13px">${it.note || '<span style="color:var(--text-muted)">-</span>'}</td>
+            <td style="text-align:center;padding:10px 8px;white-space:nowrap">
+                <button class="btn-icon" onclick="editPriceLog(${it.id},'${it.green_bean_name.replace(/'/g, "\\'")}','${it.supplier_name.replace(/'/g, "\\'")}','${it.survey_date}',${price},'${(it.note || '').replace(/'/g, "\\'")}')" title="수정" style="color:var(--info);font-size:13px;margin-right:6px">✏</button>
+                <button class="btn-icon" onclick="deletePriceLog(${it.id})" title="삭제" style="color:var(--error);font-size:13px">✕</button>
+            </td>
+        </tr>`;
+    }).join('');
+
+    body.innerHTML = `
+        <table class="data-table" style="margin:0;border-radius:0;width:100%">
+            <thead><tr>
+                <th style="padding:10px 14px">생두명</th>
+                <th style="padding:10px 14px">등록일</th>
+                <th style="padding:10px 14px">생두사</th>
+                <th style="text-align:right;padding:10px 14px">단가(원/kg)</th>
+                <th style="padding:10px 14px">메모</th>
+                <th style="width:80px;text-align:center;padding:10px 8px"></th>
+            </tr></thead>
+            <tbody>${rowsHtml}</tbody>
+        </table>`;
+}
+
+// ── 비교 테이블 행 클릭 → 상세 필터 ──
+function onMpBeanClick(beanName) {
+    document.getElementById('mpDetailFilter').value = beanName;
+    loadMpDetailView(beanName);
+    document.getElementById('mpDetailCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // 시세 등록
@@ -340,11 +387,9 @@ async function submitPriceLog(e) {
             body: JSON.stringify(body),
         });
         showToast('시세 저장 완료');
-        // 단가+메모만 초기화 (생두/생두사/날짜는 유지 — 연속 입력 편의)
         document.getElementById('mpPrice').value = '';
         document.getElementById('mpNote').value = '';
-        // 비교표 + 최근 내역 새로고침
-        await Promise.all([(_mpCurrentView === 'list' ? loadPriceList() : loadPriceCompare()), loadMpRecentList()]);
+        await Promise.all([loadMpViews(), loadMpRecentList()]);
     } catch (e) { /* api()에서 토스트 */ }
 }
 
@@ -371,123 +416,6 @@ async function loadMpRecentList() {
     } catch (e) { el.innerHTML = ''; }
 }
 
-// 비교표 로드
-async function loadPriceCompare() {
-    const d1 = document.getElementById('mpDate1').value || '';
-    const d2 = document.getElementById('mpDate2').value || '';
-    try {
-        const params = new URLSearchParams();
-        if (d1) params.set('date1', d1);
-        if (d2) params.set('date2', d2);
-        const data = await api(`/api/market-price/compare?${params}`);
-
-        // 날짜 드롭다운 구성
-        const dates = data.dates || [];
-        const sel1 = document.getElementById('mpDate1');
-        const sel2 = document.getElementById('mpDate2');
-        const cur1 = data.date1 || '';
-        const cur2 = data.date2 || '';
-
-        sel1.innerHTML = dates.map(d => `<option value="${d}" ${d === cur1 ? 'selected' : ''}>${d}</option>`).join('') || '<option value="">날짜 없음</option>';
-        sel2.innerHTML = '<option value="">비교 없음</option>' + dates.map(d => `<option value="${d}" ${d === cur2 ? 'selected' : ''}>${d}</option>`).join('');
-
-
-        // 카드 렌더링
-        const container = document.getElementById('mpCompareCards');
-        const empty = document.getElementById('mpCompareEmpty');
-        const items = data.items || [];
-
-        // Populate supplier dropdown
-        const supplierSel = document.getElementById('mpCompareSupplier');
-        const curSupplier = supplierSel.value;
-        const suppliers = [...new Set(items.map(it => it.supplier_name))].sort((a, b) => a.localeCompare(b, 'ko'));
-        supplierSel.innerHTML = '<option value="">전체 생두사</option>' +
-            suppliers.map(s => `<option value="${s}" ${s === curSupplier ? 'selected' : ''}>${s}</option>`).join('');
-
-        // Apply supplier filter
-        const selectedSupplier = supplierSel.value;
-        const filteredItems = selectedSupplier ? items.filter(it => it.supplier_name === selectedSupplier) : items;
-
-        if (filteredItems.length === 0) {
-            container.innerHTML = '';
-            empty.style.display = 'block';
-            return;
-        }
-        empty.style.display = 'none';
-
-        // 생두별 그룹핑
-        const groups = {};
-        filteredItems.forEach(it => {
-            if (!groups[it.green_bean_name]) groups[it.green_bean_name] = [];
-            groups[it.green_bean_name].push(it);
-        });
-
-        // 렌더링: 업체 2개 이상인 생두 먼저 (주요 생두), 1개는 나중에
-        const beanNames = Object.keys(groups).sort((a, b) => {
-            const countA = groups[a].length, countB = groups[b].length;
-            if (countA !== countB) return countB - countA; // 많은 순
-            return a.localeCompare(b, 'ko');
-        });
-
-        const hasDate2 = !!cur2;
-
-        container.innerHTML = beanNames.map(beanName => {
-            const rows = groups[beanName].sort((a, b) => a.price1 - b.price1); // 가격 낮은 순
-            const minPrice = Math.min(...rows.map(r => r.price1));
-            const supplierCount = rows.length;
-
-            // 행 렌더링
-            const rowsHtml = rows.map(it => {
-                const isMin = supplierCount > 1 && it.price1 === minPrice;
-                let changeHtml = '-';
-                if (it.change_pct !== null && it.change_pct !== undefined) {
-                    const color = it.change_pct > 0 ? '#ff6b6b' : it.change_pct < 0 ? '#4ecdc4' : 'var(--text-muted)';
-                    const arrow = it.change_pct > 0 ? '▲' : it.change_pct < 0 ? '▼' : '―';
-                    changeHtml = `<span style="color:${color};font-weight:600">${arrow} ${Math.abs(it.change_pct)}%</span>`;
-                }
-                return `
-                    <tr${isMin ? ' style="background:rgba(78,205,196,0.08)"' : ''}>
-                        <td style="font-weight:500">${it.supplier_name}${isMin ? ' <span style="color:#4ecdc4;font-size:11px">★최저</span>' : ''}</td>
-                        <td style="text-align:right;font-weight:600;color:var(--gold)">${formatNumber(it.price1)}</td>
-                        ${hasDate2 ? `<td style="text-align:right;color:var(--text-secondary)">${it.price2 != null ? formatNumber(it.price2) : '-'}</td>` : ''}
-                        ${hasDate2 ? `<td style="text-align:center">${changeHtml}</td>` : ''}
-                        <td class="mp-note-cell" style="max-width:160px" onmouseenter="showMpTooltip(event, this)" onmouseleave="hideMpTooltip()" data-note="${(it.note || '').replace(/"/g, '&quot;')}">${it.note || ''}</td>
-                        <td style="text-align:center;white-space:nowrap"><button class="btn-icon" onclick="editPriceLog(${it.id}, '${it.green_bean_name.replace(/'/g, "\\'")}',' ${it.supplier_name.replace(/'/g, "\\'")}',' ${it.survey_date}', ${it.price1}, '${(it.note || '').replace(/'/g, "\\'")}')" title="수정" style="color:var(--info);font-size:12px;margin-right:4px">✏</button><button class="btn-icon" onclick="deletePriceLog(${it.id})" title="삭제" style="color:var(--error);font-size:12px">✕</button></td>
-                    </tr>`;
-            }).join('');
-
-            return `
-                <div class="card" style="padding:0;overflow:visible">
-                    <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
-                        <h4 style="margin:0;font-size:15px;color:var(--text-primary)">${beanName}</h4>
-                        <span style="font-size:12px;color:var(--text-muted)">${supplierCount}개 업체</span>
-                    </div>
-                    <table class="data-table" style="margin:0;border-radius:0;table-layout:fixed;width:100%">
-                        <colgroup>
-                            <col style="width:18%">
-                            <col style="width:18%">
-                            ${hasDate2 ? '<col style="width:18%">' : ''}
-                            ${hasDate2 ? '<col style="width:12%">' : ''}
-                            <col>
-                            <col style="width:80px">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th>생두사</th>
-                                <th style="text-align:right">${cur1 || '최신'}</th>
-                                ${hasDate2 ? `<th style="text-align:right">${cur2}</th>` : ''}
-                                ${hasDate2 ? '<th style="text-align:center">변동</th>' : ''}
-                                <th>메모</th>
-                                <th style="width:80px"></th>
-                            </tr>
-                        </thead>
-                        <tbody>${rowsHtml}</tbody>
-                    </table>
-                </div>`;
-        }).join('');
-
-    } catch (e) { /* api()에서 토스트 */ }
-}
 
 // 시세 삭제
 async function deletePriceLog(id) {
@@ -495,7 +423,7 @@ async function deletePriceLog(id) {
     try {
         await api(`/api/market-price/${id}`, { method: 'DELETE' });
         showToast('시세 삭제 완료');
-        await Promise.all([(_mpCurrentView === 'list' ? loadPriceList() : loadPriceCompare()), loadMpRecentList()]);
+        await Promise.all([loadMpViews(), loadMpRecentList()]);
     } catch (e) { }
 }
 
@@ -534,7 +462,7 @@ async function saveMpEdit() {
         });
         closeMpEdit();
         showToast('시세 수정 완료');
-        await Promise.all([(_mpCurrentView === 'list' ? loadPriceList() : loadPriceCompare()), loadMpRecentList()]);
+        await Promise.all([loadMpViews(), loadMpRecentList()]);
     } catch (e) { }
 }
 

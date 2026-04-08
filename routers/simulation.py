@@ -273,6 +273,18 @@ def adopt_as_recipe(sim_id: int, db: Session = Depends(get_db)):
     }
 
 
+@router.post("/batch-delete", summary="시뮬레이션 일괄 삭제")
+def batch_delete_simulations(ids: list[int], db: Session = Depends(get_db)):
+    """여러 시뮬레이션을 한 번에 삭제"""
+    sims = db.query(Simulation).filter(Simulation.id.in_(ids)).all()
+    if not sims:
+        raise HTTPException(status_code=404, detail="삭제할 시뮬레이션이 없습니다")
+    for sim in sims:
+        db.delete(sim)
+    db.commit()
+    return {"message": f"{len(sims)}개 삭제되었습니다", "deleted_count": len(sims)}
+
+
 @router.delete("/{sim_id}", summary="시뮬레이션 삭제")
 def delete_simulation(sim_id: int, db: Session = Depends(get_db)):
     """시뮬레이션 삭제"""
