@@ -366,3 +366,109 @@ class ForecastSnapshot(Base):
                          name='uq_forecast_snapshot_week_recipe'),
     )
 
+
+# ──────────────────────────────────────────────
+# 로스팅 프로파일
+# ──────────────────────────────────────────────
+
+class RoastingPlan(Base):
+    """당일 로스팅 생산 계획"""
+    __tablename__ = "roasting_plans"
+
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+    roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False)
+    batch_count = Column(Integer, nullable=False, default=1)
+    completed_count = Column(Integer, default=0)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    roaster = relationship("Roaster")
+    recipe = relationship("BlendRecipe")
+
+    __table_args__ = (
+        UniqueConstraint('date', 'roaster_id', 'recipe_id', name='uq_roasting_plan_day'),
+    )
+
+
+class Operator(Base):
+    """로스팅 담당자"""
+    __tablename__ = "operators"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False, unique=True)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    sessions = relationship("RoastingSession", back_populates="operator")
+
+
+class RoastingSession(Base):
+    """로스팅 세션 (1배치 = 1세션)"""
+    __tablename__ = "roasting_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    date = Column(Date, nullable=False, index=True)
+    operator_id = Column(Integer, ForeignKey("operators.id"), nullable=False)
+    roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False)
+
+    # 머신 설정
+    damper = Column(Float, nullable=True)
+    drum = Column(Float, nullable=True)
+    blower = Column(Float, nullable=True)
+    input_temp = Column(Float, nullable=True)
+    start_heat = Column(Float, nullable=True)
+    bbp = Column(Float, nullable=True)
+    dc = Column(Float, nullable=True)
+
+    in_weight = Column(Float, nullable=True)
+    timer_offset_seconds = Column(Integer, default=0)
+    memo = Column(Text, default="")
+
+    started_at = Column(DateTime, nullable=False, default=datetime.now)
+    ended_at = Column(DateTime, nullable=True)
+    develop_time = Column(Integer, nullable=True)  # seconds (1차크랙→종료)
+
+    is_confirmed = Column(Boolean, default=False)  # 가입력(false) / 확정(true)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+    operator = relationship("Operator", back_populates="sessions")
+    roaster = relationship("Roaster")
+    recipe = relationship("BlendRecipe")
+    logs = relationship("SessionLog", back_populates="session", cascade="all, delete-orphan")
+    events = relationship("SessionEvent", back_populates="session", cascade="all, delete-orphan")
+
+
+class SessionLog(Base):
+    """로스팅 온도 로그 (분 단위)"""
+    __tablename__ = "session_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("roasting_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    elapsed_seconds = Column(Integer, nullable=False)
+    temp = Column(Float, nullable=True)
+    ror = Column(Float, nullable=True)
+    heat_input = Column(Float, nullable=True)
+
+    session = relationship("RoastingSession", back_populates="logs")
+
+    __table_args__ = (
+        UniqueConstraint('session_id', 'elapsed_seconds', name='uq_session_log_time'),
+    )
+
+
+class SessionEvent(Base):
+    """로스팅 이벤트 (TP, 화력변경, 1차크랙, 종료)"""
+    __tablename__ = "session_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("roasting_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_type = Column(String(20), nullable=False)  # TP / HEAT_CHANGE / FIRST_CRACK / END
+    elapsed_seconds = Column(Integer, nullable=False)
+    temp = Column(Float, nullable=True)
+    value = Column(Float, nullable=True)
+    memo = Column(Text, default="")
+
+    session = relationship("RoastingSession", back_populates="events")
+

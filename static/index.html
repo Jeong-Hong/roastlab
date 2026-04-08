@@ -53,6 +53,22 @@
                 </svg>
                 생산 입력
             </a>
+            <a class="nav-item" data-tab="roasting" onclick="switchTab('roasting')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 8C17 5.24 14.76 3 12 3S7 5.24 7 8c0 3.53 5 9 5 9s5-5.47 5-9z"/>
+                    <circle cx="12" cy="8" r="2"/>
+                </svg>
+                로스팅
+            </a>
+            <a class="nav-item" data-tab="roasting-records" onclick="switchTab('roasting-records')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <line x1="16" y1="13" x2="8" y2="13"/>
+                    <line x1="16" y1="17" x2="8" y2="17"/>
+                </svg>
+                로스팅 기록
+            </a>
             <a class="nav-item" data-tab="journal" onclick="switchTab('journal')">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -449,6 +465,16 @@
                     <p class="page-desc">일별 로스팅 생산 기록을 입력합니다</p>
                 </div>
             </div>
+            <!-- 가입력 대기 목록 -->
+            <div id="prodDraftSection" style="display:none;margin-bottom:20px">
+                <div class="card" style="border-left:3px solid #fbbf24;padding:0;overflow:visible">
+                    <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
+                        <h4 style="margin:0;font-size:15px;font-weight:700;color:#fbbf24">로스팅 가입력 대기</h4>
+                        <span id="prodDraftCount" style="font-size:12px;color:var(--text-muted)"></span>
+                    </div>
+                    <div id="prodDraftBody"></div>
+                </div>
+            </div>
             <div class="production-layout">
                 <div class="card">
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -477,6 +503,249 @@
                     <h3 class="card-title">오늘의 생산 기록</h3>
                     <div id="todayProduction"></div>
                 </div>
+            </div>
+        </section>
+
+        <!-- 로스팅 -->
+        <section class="page" id="page-roasting">
+            <div class="page-header">
+                <div>
+                    <h1>로스팅</h1>
+                    <p class="page-desc">로스팅 세션을 시작하고 온도/이벤트를 기록합니다</p>
+                </div>
+            </div>
+
+            <!-- 설정 폼 (Setup) -->
+            <div id="roastingSetup">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+                    <div class="card">
+                        <h3 class="card-title">세션 설정</h3>
+                        <form id="roastingSetupForm" onsubmit="startRoastingSession(event)">
+                            <div class="form-group">
+                                <label>담당자 *</label>
+                                <input type="text" id="rstOperator" required placeholder="이름 입력" list="rstOperatorList" autocomplete="off"
+                                    onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstRoaster').focus()}">
+                                <datalist id="rstOperatorList"></datalist>
+                                <div id="rstOperatorChips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px"></div>
+                            </div>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                                <div class="form-group">
+                                    <label>로스터기 *</label>
+                                    <select id="rstRoaster" required onchange="onRstRoasterChange()"
+                                        onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstRecipe').focus()}">
+                                        <option value="">선택</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>블렌딩 *</label>
+                                    <select id="rstRecipe" required
+                                        onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstTimerOffset').focus()}">
+                                        <option value="">선택</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>타이머 오프셋</label>
+                                <input type="text" id="rstTimerOffset" placeholder="MM:SS" value="00:00"
+                                    onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstInputTemp').focus()}">
+                            </div>
+                            <input type="hidden" id="rstInWeight">
+                            <div class="card" style="background:var(--bg-elevated);padding:14px;margin-bottom:16px">
+                                <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:10px">머신 설정</div>
+                                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">투입 온도</label>
+                                        <input type="number" id="rstInputTemp" step="1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstStartHeat').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">시작 화력</label>
+                                        <input type="number" id="rstStartHeat" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstBbp').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">BBP</label>
+                                        <input type="number" id="rstBbp" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstDc').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">DC</label>
+                                        <input type="number" id="rstDc" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstDamper').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">Damper</label>
+                                        <input type="number" id="rstDamper" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstDrum').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">Drum</label>
+                                        <input type="number" id="rstDrum" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstBlower').focus()}">
+                                    </div>
+                                    <div class="form-group" style="margin:0">
+                                        <label style="font-size:11px">Blower</label>
+                                        <input type="number" id="rstBlower" step="0.1" placeholder="-"
+                                            onkeydown="if(event.key==='Enter'){event.preventDefault();startRoastingSession(event)}">
+                                    </div>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block">로스팅 시작</button>
+                        </form>
+                    </div>
+                    <!-- 당일 생산 계획 -->
+                    <div class="card">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+                            <h3 class="card-title" style="margin:0">당일 생산 계획</h3>
+                        </div>
+                        <!-- 계획 추가 -->
+                        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+                            <select id="rstPlanRecipe" onchange="rstOnPlanRecipeChange()" style="flex:2;min-width:140px;padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px">
+                                <option value="">블렌딩</option>
+                            </select>
+                            <input type="hidden" id="rstPlanRoaster">
+                            <input type="number" id="rstPlanBatch" min="1" value="1" style="width:50px;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center">
+                            <button class="btn btn-sm btn-primary" onclick="rstAddPlan()" style="font-size:11px;white-space:nowrap">추가</button>
+                        </div>
+                        <div id="rstPlanList"></div>
+                        <div id="rstPlanEmpty" style="text-align:center;padding:20px;color:var(--text-muted);font-size:12px">등록된 계획이 없습니다</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 활성 세션 (Active) -->
+            <div id="roastingActive" style="display:none">
+                <!-- 타이머 바 -->
+                <div class="card" style="padding:16px 24px;margin-bottom:16px">
+                    <!-- 상단: 블렌딩명 + 로스터기 + 배치 -->
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border)">
+                        <span id="rstSessionName" style="font-size:20px;font-weight:700;color:var(--text-primary)"></span>
+                        <span id="rstSessionRoaster" style="font-size:13px;color:var(--text-muted)"></span>
+                        <span id="rstBatchProgress" style="font-size:13px;font-weight:600;color:var(--gold);margin-left:auto;display:none"></span>
+                    </div>
+                    <!-- 하단: 경과시간 + 지표 -->
+                    <div style="display:flex;align-items:flex-end;gap:32px">
+                        <div>
+                            <div style="font-size:11px;color:var(--text-muted)">경과 시간</div>
+                            <div id="rstTimer" style="font-size:40px;font-weight:700;color:#ef4444;font-family:monospace;letter-spacing:2px;line-height:1">00:00</div>
+                        </div>
+                        <div style="padding-bottom:4px">
+                            <div style="font-size:11px;color:var(--text-muted)">현재 온도</div>
+                            <div id="rstCurrentTemp" style="font-size:28px;font-weight:700;color:#fb923c;line-height:1">-</div>
+                        </div>
+                        <div style="padding-bottom:4px">
+                            <div style="font-size:11px;color:var(--text-muted)">RoR</div>
+                            <div id="rstCurrentRor" style="font-size:28px;font-weight:700;color:#34d399;line-height:1">-</div>
+                        </div>
+                        <div id="rstDevTimeWrap" style="display:none;padding-bottom:4px">
+                            <div style="font-size:11px;color:var(--text-muted)">디벨롭</div>
+                            <div id="rstDevTime" style="font-size:28px;font-weight:700;color:#a78bfa;line-height:1">00:00</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 380px;gap:16px">
+                    <!-- 온도 로그 테이블 -->
+                    <div class="card" style="padding:0;overflow:visible">
+                        <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border)">
+                            <h4 style="margin:0;font-size:14px;font-weight:600;color:var(--text-primary)">온도 로그</h4>
+                        </div>
+                        <div style="overflow-y:auto;max-height:600px" id="rstLogTableWrap">
+                            <table class="data-table" style="margin:0;border-radius:0;width:100%">
+                                <thead>
+                                    <tr>
+                                        <th style="width:60px;text-align:center;padding:8px">시간</th>
+                                        <th style="width:80px;text-align:center;padding:8px">온도(℃)</th>
+                                        <th style="width:60px;text-align:center;padding:8px">RoR</th>
+                                        <th style="width:80px;text-align:center;padding:8px;color:var(--text-muted);font-size:11px">직전 배치</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rstLogTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- 이벤트 패널 -->
+                    <div style="display:flex;flex-direction:column;gap:16px">
+                        <div class="card">
+                            <h4 class="card-title" style="margin-bottom:12px">이벤트 단축키</h4>
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                                <button class="btn" onclick="rstTriggerEvent('TP')" style="font-size:13px;padding:10px">
+                                    <span style="font-weight:700;color:#60a5fa">T</span> 터닝포인트
+                                </button>
+                                <button class="btn" onclick="rstOpenHeatChangeModal()" style="font-size:13px;padding:10px">
+                                    <span style="font-weight:700;color:#fb923c">F</span> 화력 변경
+                                </button>
+                                <button class="btn" onclick="rstTriggerEvent('FIRST_CRACK')" style="font-size:13px;padding:10px">
+                                    <span style="font-weight:700;color:#f472b6">K</span> 1차 크랙
+                                </button>
+                                <button class="btn btn-danger" onclick="rstOpenEndModal()" style="font-size:13px;padding:10px">
+                                    <span style="font-weight:700">E</span> 종료
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card">
+                            <h4 class="card-title" style="margin-bottom:8px">메모</h4>
+                            <div style="display:flex;gap:8px">
+                                <input type="text" id="rstMemo" placeholder="메모 입력..."
+                                    style="flex:1;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-input);color:var(--text-primary);font-size:13px;font-family:inherit"
+                                    onkeydown="if(event.key==='Enter'){rstSaveMemo()}">
+                                <button class="btn btn-sm" onclick="rstSaveMemo()" style="flex-shrink:0">저장</button>
+                            </div>
+                        </div>
+                        <div class="card" style="flex:1">
+                            <h4 class="card-title" style="margin-bottom:8px">이벤트 로그</h4>
+                            <div id="rstEventLog" style="max-height:300px;overflow-y:auto"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 완료 화면 -->
+            <div id="roastingComplete" style="display:none">
+                <div class="card" style="text-align:center;padding:60px 20px">
+                    <div style="font-size:48px;margin-bottom:16px">✅</div>
+                    <h2 style="margin:0 0 8px;color:var(--text-primary)">로스팅 완료</h2>
+                    <p id="rstCompleteInfo" style="color:var(--text-secondary);margin-bottom:32px"></p>
+                    <div style="display:flex;justify-content:center;gap:12px">
+                        <button class="btn btn-primary" onclick="rstContinueBatch()">연속 배치</button>
+                        <button class="btn" onclick="rstNewSession()">새 로스팅</button>
+                        <button class="btn" onclick="switchTab('roasting-records')">기록 보기</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 로스팅 기록 -->
+        <section class="page" id="page-roasting-records">
+            <div class="page-header">
+                <div>
+                    <h1>로스팅 기록</h1>
+                    <p class="page-desc">과거 로스팅 세션을 조회합니다</p>
+                </div>
+                <button class="btn btn-danger btn-sm" onclick="rstResetData()" style="font-size:12px">데이터 초기화</button>
+            </div>
+            <div class="card" style="padding:16px 20px;margin-bottom:16px">
+                <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                    <input type="date" id="rstRecDateFrom" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                    <span style="color:var(--text-muted)">~</span>
+                    <input type="date" id="rstRecDateTo" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                    <select id="rstRecRoaster" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                        <option value="">전체 로스터기</option>
+                    </select>
+                    <button class="btn btn-sm" onclick="rstResetFilters()">초기화</button>
+                </div>
+            </div>
+            <div id="rstRecordsTable"></div>
+            <div class="empty-state" id="rstRecordsEmpty" style="display:none">로스팅 기록이 없습니다</div>
+
+            <!-- 상세 보기 (인라인) -->
+            <div class="card" id="rstRecordDetail" style="display:none;margin-top:16px;border-left:3px solid var(--gold)">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+                    <h3 class="card-title" style="margin:0">세션 상세</h3>
+                    <button class="btn btn-sm" onclick="document.getElementById('rstRecordDetail').style.display='none'">닫기</button>
+                </div>
+                <div id="rstRecordDetailBody"></div>
             </div>
         </section>
 
@@ -887,6 +1156,8 @@
                 <div style="display:flex;gap:8px;align-items:center">
                     <span id="compareHint" style="font-size:11px;color:var(--text-muted)">목록에서 2개 이상 선택하여 비교할 수
                         있습니다</span>
+                    <button class="btn" id="btnBatchDelete" onclick="batchDeleteSimulations()" disabled
+                        style="background:rgba(239,68,68,0.08);color:var(--text-muted);border:1px solid var(--border);opacity:0.6;cursor:not-allowed;display:none">선택 삭제</button>
                     <button class="btn" id="btnCompare" onclick="compareSimulations()" disabled
                         style="background:rgba(99,102,241,0.08);color:var(--text-muted);border:1px solid var(--border);opacity:0.6;cursor:not-allowed">비교</button>
                     <button class="btn btn-primary" onclick="openSimModal()">+ 새 시뮬레이션</button>
@@ -1011,7 +1282,7 @@
             </div>
             <div style="display:grid;grid-template-columns:380px 1fr;gap:20px;align-items:start">
                 <!-- 카드1: 시세 등록 -->
-                <div class="card">
+                <div class="card" style="position:sticky;top:20px">
                     <h3 class="card-title">시세 등록</h3>
                     <form onsubmit="submitPriceLog(event)">
                         <div class="form-group">
@@ -1053,57 +1324,38 @@
                         <div id="mpRecentList" style="max-height:200px;overflow-y:auto"></div>
                     </div>
                 </div>
-                <!-- 카드2: 시세 뷰 (목록/비교 토글) -->
+                <!-- 카드2: 비교 + 상세 관리 -->
                 <div style="display:flex;flex-direction:column;gap:16px">
-                    <!-- 뷰 전환 헤더 -->
+                    <!-- 날짜 필터 바 -->
                     <div class="card" style="padding:16px 20px">
-                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-                            <div style="display:flex;gap:4px;background:var(--bg-input);border-radius:8px;padding:3px">
-                                <button type="button" id="mpViewList" class="btn btn-sm mp-view-btn active"
-                                    onclick="switchMpView('list')"
-                                    style="font-size:12px;padding:6px 14px;border-radius:6px;border:none;transition:all .2s">
-                                    일자별 목록
-                                </button>
-                                <button type="button" id="mpViewCompare" class="btn btn-sm mp-view-btn"
-                                    onclick="switchMpView('compare')"
-                                    style="font-size:12px;padding:6px 14px;border-radius:6px;border:none;transition:all .2s">
-                                    시세 비교
-                                </button>
-                            </div>
-                            <!-- 비교 뷰 날짜 선택 (비교 모드에서만 표시) -->
-                            <div id="mpCompareDatePicker" style="display:none;gap:8px;align-items:center">
-                                <select id="mpDate1" onchange="loadPriceCompare()"
-                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px"></select>
-                                <span style="color:var(--text-muted);font-size:13px">vs</span>
-                                <select id="mpDate2" onchange="loadPriceCompare()"
-                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px"></select>
-                                <select id="mpCompareSupplier" onchange="loadPriceCompare()"
+                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                            <label style="font-size:13px;font-weight:600;color:var(--text-secondary);white-space:nowrap">표시 날짜</label>
+                            <select id="mpViewDate" onchange="loadMpViews()" style="display:none"></select>
+                            <select id="mpViewDate2" onchange="loadMpViews()" style="display:none"></select>
+                            <select id="mpDateCount" onchange="loadMpViews()"
+                                style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                                <option value="3">최근 3회</option>
+                                <option value="5">최근 5회</option>
+                                <option value="10">최근 10회</option>
+                                <option value="0">전체</option>
+                            </select>
+                        </div>
+                    </div>
+                    <!-- 비교 테이블 영역 -->
+                    <div id="mpCompareContainer"></div>
+                    <div class="empty-state" id="mpCompareEmpty" style="display:none">등록된 시세가 없습니다</div>
+                    <!-- 상세 관리 영역 -->
+                    <div class="card" id="mpDetailCard" style="display:none;padding:0;overflow:visible;border-left:3px solid var(--gold)">
+                        <div style="padding:14px 20px 10px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                            <h4 style="margin:0;font-size:15px;font-weight:700;color:var(--text-primary)">상세 관리</h4>
+                            <div style="display:flex;align-items:center;gap:8px">
+                                <select id="mpDetailFilter" onchange="loadMpDetailView(this.value)"
                                     style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
-                                    <option value="">전체 생두사</option>
-                                </select>
-                            </div>
-                            <!-- 목록 뷰 날짜 필터 (목록 모드에서만 표시) -->
-                            <div id="mpListDatePicker" style="display:flex;gap:8px;align-items:center">
-                                <select id="mpListDate" onchange="loadPriceList()"
-                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
-                                    <option value="">전체 일자</option>
-                                </select>
-                                <select id="mpListSupplier" onchange="loadPriceList()"
-                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
-                                    <option value="">전체 생두사</option>
+                                    <option value="">전체 생두</option>
                                 </select>
                             </div>
                         </div>
-                    </div>
-                    <!-- 일자별 목록 뷰 -->
-                    <div id="mpListView">
-                        <div id="mpListCards"></div>
-                        <div class="empty-state" id="mpListEmpty" style="display:none">등록된 시세가 없습니다</div>
-                    </div>
-                    <!-- 시세 비교 뷰 (숨김 상태) -->
-                    <div id="mpCompareView" style="display:none">
-                        <div id="mpCompareCards"></div>
-                        <div class="empty-state" id="mpCompareEmpty" style="display:none">등록된 시세가 없습니다</div>
+                        <div id="mpDetailBody"></div>
                     </div>
                 </div>
             </div>
@@ -1641,6 +1893,84 @@
         </div>
     </div>
 
+    <!-- 로스팅 TP 모달 -->
+    <div class="modal" id="rstTpModal" style="max-width:320px">
+        <div class="modal-header">
+            <h3>터닝포인트 (TP)</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="form-group">
+            <label>온도 (℃)</label>
+            <input type="number" id="rstTpTemp" step="1"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmTp()}">
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeModal()">취소</button>
+            <button class="btn btn-primary" onclick="rstConfirmTp()">기록</button>
+        </div>
+    </div>
+
+    <!-- 로스팅 화력 변경 모달 -->
+    <div class="modal" id="rstHeatModal" style="max-width:320px">
+        <div class="modal-header">
+            <h3>화력 변경</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="form-group">
+            <label>현재 온도 (℃)</label>
+            <input type="number" id="rstHeatTemp" step="1"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstHeatValue').focus()}">
+        </div>
+        <div class="form-group">
+            <label>화력값</label>
+            <input type="number" id="rstHeatValue" step="0.1"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmHeatChange()}">
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeModal()">취소</button>
+            <button class="btn btn-primary" onclick="rstConfirmHeatChange()">기록</button>
+        </div>
+    </div>
+
+    <!-- 로스팅 1차크랙 모달 -->
+    <div class="modal" id="rstCrackModal" style="max-width:320px">
+        <div class="modal-header">
+            <h3>1차 크랙</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="form-group">
+            <label>온도 (℃)</label>
+            <input type="number" id="rstCrackTemp" step="1"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmCrack()}">
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeModal()">취소</button>
+            <button class="btn btn-primary" onclick="rstConfirmCrack()">기록</button>
+        </div>
+    </div>
+
+    <!-- 로스팅 종료 모달 -->
+    <div class="modal" id="rstEndModal" style="max-width:320px">
+        <div class="modal-header">
+            <h3>로스팅 종료</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="form-group">
+            <label>종료 시간 (MM:SS)</label>
+            <input type="text" id="rstEndTime" placeholder="MM:SS"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstEndTemp').focus()}">
+        </div>
+        <div class="form-group">
+            <label>배출 온도 (℃)</label>
+            <input type="number" id="rstEndTemp" step="1"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmEnd()}">
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeModal()">취소</button>
+            <button class="btn btn-danger" onclick="rstConfirmEnd()">종료</button>
+        </div>
+    </div>
+
     <!-- 토스트 알림 -->
     <div class="toast-container" id="toastContainer">
     </div>
@@ -1655,6 +1985,8 @@
     <script src="/static/inventory.js?v=5"></script>
     <script src="/static/journal.js?v=5"></script>
     <script src="/static/forecast.js?v=10"></script>
+    <script src="/static/roasting.js?v=1"></script>
+    <script src="/static/roasting-records.js?v=1"></script>
     <script src="/static/analysis.js?v=5"></script>
     <script src="/static/settings.js?v=5"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>

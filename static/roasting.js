@@ -1,0 +1,896 @@
+// ============================================
+// 로스팅 세션
+// ============================================
+
+let _rstSessionId = null;
+let _rstTimerInterval = null;
+let _rstStartTime = null;
+let _rstOffsetSeconds = 0;
+let _rstFirstCrackTime = null;
+let _rstPrevLogs = [];
+let _rstLastSettings = null; // 연속 배치용
+let _rstLastHighlightMin = -1;
+
+async function loadRoastingTab() {
+    // 담당자 자동완성 로드
+    try {
+        const ops = await api('/api/roasting/operators');
+        const dl = document.getElementById('rstOperatorList');
+        dl.innerHTML = (ops || []).map(o => `<option value="${o.name}">`).join('');
+        _renderOperatorChips(ops || []);
+    } catch (e) {}
+
+    // 로스터기 드롭다운
+    try {
+        _rstRoasters = await api('/api/roasters/') || [];
+        const sel = document.getElementById('rstRoaster');
+        sel.innerHTML = '<option value="">선택</option>' +
+            _rstRoasters.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+    } catch (e) {}
+
+    // 블렌딩 목록 캐시
+    try {
+        _rstAllRecipes = await api('/api/recipes/?active_only=true') || [];
+        _updateRecipeDropdown();
+    } catch (e) {}
+
+    // 연속 배치 설정 복원
+    if (_rstLastSettings) {
+        const s = _rstLastSettings;
+        document.getElementById('rstOperator').value = s.operator || '';
+        document.getElementById('rstRoaster').value = s.roaster_id || '';
+        document.getElementById('rstRecipe').value = s.recipe_id || '';
+        document.getElementById('rstInWeight').value = s.in_weight || '';
+        document.getElementById('rstInputTemp').value = s.input_temp || '';
+        document.getElementById('rstStartHeat').value = s.start_heat || '';
+        document.getElementById('rstBbp').value = s.bbp || '';
+        document.getElementById('rstDc').value = s.dc || '';
+        document.getElementById('rstDamper').value = s.damper || '';
+        document.getElementById('rstDrum').value = s.drum || '';
+        document.getElementById('rstBlower').value = s.blower || '';
+    }
+
+    // 생산계획 블렌딩 드롭다운 (로스터기별 그룹, 전체 표시)
+    _rstUpdatePlanFullRecipeDropdown();
+
+    // 당일 계획 로드
+    await rstLoadPlans();
+
+    // 이미 진행 중인 세션이 있으면 active 화면 유지
+    if (_rstSessionId && _rstTimerInterval) {
+        _showView('active');
+        document.removeEventListener('keydown', _rstKeyHandler);
+        document.addEventListener('keydown', _rstKeyHandler);
+        return;
+    }
+
+    // 진행중 세션 감지
+    if (!_rstSessionId) {
+        try {
+            const active = await api('/api/roasting/sessions?confirmed=false');
+            const inProgress = (active || []).filter(s => !s.ended_at);
+            if (inProgress.length > 0) {
+                const s = inProgress[0];
+                if (confirm(`\uC9C4\uD589\uC911\uC778 \uC138\uC158\uC774 \uC788\uC2B5\uB2C8\uB2E4.\n${s.recipe_name} (${s.roaster_name})\n\uC774\uC5B4\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) {
+                    await rstResumeSession(s.id);
+                    return;
+                }
+            }
+        } catch (e) {}
+    }
+
+    // 뷰 상태 초기화
+    _showView('setup');
+
+    // 키보드 단축키
+    document.removeEventListener('keydown', _rstKeyHandler);
+    document.addEventListener('keydown', _rstKeyHandler);
+}
+
+let _rstRoasters = [];
+let _rstAllRecipes = [];
+
+function _renderOperatorChips(ops) {
+    const container = document.getElementById('rstOperatorChips');
+    if (!ops || ops.length === 0) { container.innerHTML = ''; return; }
+    container.innerHTML = ops.map(o => `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:12px;background:var(--bg-elevated);font-size:11px;color:var(--text-secondary);cursor:pointer" onclick="document.getElementById('rstOperator').value='${o.name.replace(/'/g, "\\'")}'">${o.name}<button onclick="event.stopPropagation();rstDeleteOperator(${o.id},'${o.name.replace(/'/g, "\\'")}')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;padding:0 2px;font-size:13px;line-height:1" title="\uC0AD\uC81C">\u2715</button></span>`).join('');
+}
+
+async function rstDeleteOperator(id, name) {
+    if (!confirm(`\uB2F4\uB2F9\uC790 "${name}"\uC744(\uB97C) \uC0AD\uC81C\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) return;
+    try {
+        await api(`/api/roasting/operators/${id}`, { method: 'DELETE' });
+        showToast('\uC0AD\uC81C \uC644\uB8CC');
+        // 목록 갱신
+        const ops = await api('/api/roasting/operators');
+        const dl = document.getElementById('rstOperatorList');
+        dl.innerHTML = (ops || []).map(o => `<option value="${o.name}">`).join('');
+        _renderOperatorChips(ops || []);
+    } catch (e) {
+        if (e.message) showToast(e.message, 'error');
+    }
+}
+
+function _updateRecipeDropdown() {
+    const sel = document.getElementById('rstRecipe');
+    const roasterId = parseInt(document.getElementById('rstRoaster').value) || 0;
+    const recipes = roasterId
+        ? _rstAllRecipes.filter(r => r.roaster_id === roasterId)
+        : _rstAllRecipes;
+
+    const groups = {};
+    recipes.forEach(r => {
+        const rname = r.roaster_name || '미지정';
+        if (!groups[rname]) groups[rname] = [];
+        groups[rname].push(r);
+    });
+    let html = '<option value="">선택</option>';
+    Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ko')).forEach(rname => {
+        html += `<optgroup label="${rname}">`;
+        groups[rname].forEach(r => { html += `<option value="${r.id}">${r.name}</option>`; });
+        html += '</optgroup>';
+    });
+    sel.innerHTML = html;
+}
+
+async function onRstRoasterChange() {
+    const sel = document.getElementById('rstRoaster');
+    if (!sel.value) return;
+    const roaster = _rstRoasters.find(r => r.id === parseInt(sel.value));
+    if (roaster) {
+        document.getElementById('rstInWeight').value = roaster.batch_weight_kg || '';
+    }
+    _updateRecipeDropdown();
+}
+
+// ── 세션 시작 ──
+async function startRoastingSession(e) {
+    e.preventDefault();
+    const operator = document.getElementById('rstOperator').value.trim();
+    const roasterId = parseInt(document.getElementById('rstRoaster').value);
+    const recipeId = parseInt(document.getElementById('rstRecipe').value);
+    if (!operator || !roasterId || !recipeId) {
+        showToast('담당자, 로스터기, 블렌딩을 모두 입력하세��', 'error');
+        return;
+    }
+
+    const offsetSec = _parseTimeInput(document.getElementById('rstTimerOffset').value);
+
+    const body = {
+        operator_name: operator,
+        roaster_id: roasterId,
+        recipe_id: recipeId,
+        in_weight: parseFloat(document.getElementById('rstInWeight').value) || null,
+        timer_offset_seconds: offsetSec,
+        input_temp: parseFloat(document.getElementById('rstInputTemp').value) || null,
+        start_heat: parseFloat(document.getElementById('rstStartHeat').value) || null,
+        bbp: parseFloat(document.getElementById('rstBbp').value) || null,
+        dc: parseFloat(document.getElementById('rstDc').value) || null,
+        damper: parseFloat(document.getElementById('rstDamper').value) || null,
+        drum: parseFloat(document.getElementById('rstDrum').value) || null,
+        blower: parseFloat(document.getElementById('rstBlower').value) || null,
+        memo: '',
+    };
+
+    // 연속 배치용 설정 저장
+    _rstLastSettings = {
+        operator: operator,
+        roaster_id: roasterId,
+        recipe_id: recipeId,
+        in_weight: body.in_weight,
+        input_temp: body.input_temp,
+        start_heat: body.start_heat,
+        bbp: body.bbp, dc: body.dc,
+        damper: body.damper, drum: body.drum, blower: body.blower,
+    };
+
+    try {
+        const res = await api('/api/roasting/sessions', {
+            method: 'POST',
+            body: JSON.stringify(body),
+        });
+        _rstSessionId = res.id;
+        _rstOffsetSeconds = offsetSec;
+        _rstFirstCrackTime = null;
+        _rstLastHighlightMin = -1;
+
+        // 세션 이름 표시
+        const recipeName = document.getElementById('rstRecipe').options[document.getElementById('rstRecipe').selectedIndex].text;
+        const roasterName = document.getElementById('rstRoaster').options[document.getElementById('rstRoaster').selectedIndex].text;
+        document.getElementById('rstSessionName').textContent = recipeName;
+        document.getElementById('rstSessionRoaster').textContent = `(${roasterName})`;
+
+        // 배치 진행률 표시
+        _updateBatchProgress(roasterId, recipeId);
+
+        // 직전 배치 온도 로드
+        _rstPrevLogs = [];
+        try {
+            const prev = await api(`/api/roasting/sessions/${_rstSessionId}/previous-logs`);
+            _rstPrevLogs = prev.logs || [];
+        } catch (e) {}
+
+        // 온도 로그 테이블 생성 (17분)
+        _buildLogTable();
+
+        // 이벤트 로그 초기화
+        document.getElementById('rstEventLog').innerHTML = '<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px">이벤트가 없습니다</div>';
+
+        // 타이머 시작
+        _rstStartTime = Date.now() - (offsetSec * 1000);
+        _startTimer();
+
+        // 뷰 전환
+        _showView('active');
+        showToast('로스팅 시작');
+    } catch (e) {}
+}
+
+// ── 타이머 ──
+function _startTimer() {
+    if (_rstTimerInterval) clearInterval(_rstTimerInterval);
+    _rstTimerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+        document.getElementById('rstTimer').textContent = _fmtTime(elapsed);
+
+        // 디벨롭 타임
+        if (_rstFirstCrackTime != null) {
+            document.getElementById('rstDevTimeWrap').style.display = '';
+            const dev = elapsed - _rstFirstCrackTime;
+            document.getElementById('rstDevTime').textContent = _fmtTime(dev);
+        }
+
+        // 현�� 분 행 하이라이트
+        const currentMin = Math.floor(elapsed / 60);
+        if (_rstLastHighlightMin !== currentMin) {
+            _rstLastHighlightMin = currentMin;
+            document.querySelectorAll('#rstLogTableBody tr').forEach(tr => {
+                const min = parseInt(tr.dataset.minute);
+                tr.style.background = min === currentMin ? 'rgba(251,146,60,0.08)' : '';
+            });
+
+            // 해당 분 입력칸 자동 포커스 (비어있고 다른 입력 중이 아닐 때)
+            const activeInput = document.querySelector(`.rst-temp-input[data-min="${currentMin}"]`);
+            const focused = document.activeElement;
+            const isTyping = focused && focused.classList.contains('rst-temp-input');
+            if (activeInput && !activeInput.value && !isTyping) {
+                activeInput.focus();
+            }
+
+            // 자동 스크롤
+            const activeRow = document.querySelector(`#rstLogTableBody tr[data-minute="${currentMin}"]`);
+            if (activeRow) activeRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+    }, 1000);
+}
+
+function _fmtTime(totalSec) {
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function _parseTimeInput(str) {
+    // "1:30" → 90초, "0130" → 90초, "130" → 90초, "00:00" → 0초
+    const s = (str || '').trim();
+    if (s.includes(':')) {
+        const [mm, ss] = s.split(':').map(Number);
+        return (mm || 0) * 60 + (ss || 0);
+    }
+    // 콜론 없이 숫자만: 마지막 2자리가 초, 나머지가 분
+    const padded = s.padStart(4, '0');
+    const mm = parseInt(padded.slice(0, -2)) || 0;
+    const ss = parseInt(padded.slice(-2)) || 0;
+    return mm * 60 + ss;
+}
+
+// ── 온도 로그 테이블 ──
+function _buildLogTable() {
+    const tbody = document.getElementById('rstLogTableBody');
+    let html = '';
+    for (let min = 0; min <= 17; min++) {
+        const prevLog = _rstPrevLogs.find(l => Math.floor(l.elapsed_seconds / 60) === min);
+        const prevTemp = prevLog ? prevLog.temp : '';
+        html += `<tr data-minute="${min}">
+            <td style="text-align:center;padding:6px 8px;font-size:13px;font-weight:600;color:var(--text-secondary)">${min}:00</td>
+            <td style="text-align:center;padding:4px 6px">
+                <input type="number" class="rst-temp-input" data-min="${min}" step="1"
+                    style="width:60px;padding:4px 6px;text-align:center;border:1px solid var(--border);border-radius:4px;background:var(--bg-input);color:var(--text-primary);font-size:13px"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();rstLogTemp(${min},this.value);_focusNextTempInput(${min})}"
+                    onblur="rstLogTemp(${min},this.value)">
+            </td>
+            <td style="text-align:center;padding:6px 8px;font-size:12px;color:#34d399" id="rstRor_${min}">-</td>
+            <td style="text-align:center;padding:6px 8px;font-size:11px;color:var(--text-muted)">${prevTemp || '-'}</td>
+        </tr>`;
+    }
+    tbody.innerHTML = html;
+}
+
+function _focusNextTempInput(currentMin) {
+    const next = document.querySelector(`.rst-temp-input[data-min="${currentMin + 1}"]`);
+    if (next) next.focus();
+}
+
+async function rstLogTemp(min, value) {
+    if (!_rstSessionId || !value) return;
+    const temp = parseFloat(value);
+    const elapsedSec = min * 60;
+    try {
+        const res = await api(`/api/roasting/sessions/${_rstSessionId}/logs`, {
+            method: 'POST',
+            body: JSON.stringify({ elapsed_seconds: elapsedSec, temp: temp }),
+        });
+        // RoR 업데이트
+        const rorEl = document.getElementById(`rstRor_${min}`);
+        if (rorEl && res.ror != null) {
+            rorEl.textContent = res.ror > 0 ? `+${res.ror}` : res.ror;
+        }
+        // 현재 온도/RoR 표시 업데이트
+        document.getElementById('rstCurrentTemp').textContent = `${temp}\u2103`;
+        if (res.ror != null) {
+            document.getElementById('rstCurrentRor').textContent = `${res.ror > 0 ? '+' : ''}${res.ror}`;
+        }
+    } catch (e) {}
+}
+
+// ── 이벤트 ──
+function _rstKeyHandler(e) {
+    // 활성 세션이 아니면 무시
+    if (!_rstSessionId || document.getElementById('roastingActive').style.display === 'none') return;
+
+    if (e.key === 'Escape') { closeModal(); return; }
+
+    // 모달 내 입력필드에서는 단축키 무시 (온도 입력칸 제외)
+    const isTempInput = e.target.classList.contains('rst-temp-input');
+    const isModalInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !isTempInput;
+    if (isModalInput) return;
+
+    // 온도 입력칸에서 T/F/K/E 누르면 단축키로 처리
+    const key = e.key.toUpperCase();
+    if (['T', 'F', 'K', 'E'].includes(key)) {
+        e.preventDefault();
+        switch (key) {
+            case 'T': rstTriggerEvent('TP'); break;
+            case 'F': rstOpenHeatChangeModal(); break;
+            case 'K': rstTriggerEvent('FIRST_CRACK'); break;
+            case 'E': rstOpenEndModal(); break;
+        }
+        return;
+    }
+}
+
+// ── TP 모달 ──
+function rstTriggerEvent(type) {
+    if (!_rstSessionId) return;
+    if (type === 'TP') {
+        document.getElementById('rstTpTemp').value = '';
+        document.getElementById('modalOverlay').classList.add('active');
+        document.getElementById('rstTpModal').classList.add('active');
+        setTimeout(() => document.getElementById('rstTpTemp').focus(), 50);
+    } else if (type === 'FIRST_CRACK') {
+        document.getElementById('rstCrackTemp').value = '';
+        document.getElementById('modalOverlay').classList.add('active');
+        document.getElementById('rstCrackModal').classList.add('active');
+        setTimeout(() => document.getElementById('rstCrackTemp').focus(), 50);
+    }
+}
+
+async function rstConfirmTp() {
+    if (!_rstSessionId) return;
+    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+    const temp = parseFloat(document.getElementById('rstTpTemp').value) || null;
+    try {
+        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+            method: 'POST',
+            body: JSON.stringify({ event_type: 'TP', elapsed_seconds: elapsed, temp: temp, memo: '' }),
+        });
+        closeModal();
+        _addEventToLog('TP', elapsed, temp, null);
+        showToast('TP \uAE30\uB85D');
+    } catch (e) {}
+}
+
+// ── 1차크랙 모달 ──
+async function rstConfirmCrack() {
+    if (!_rstSessionId) return;
+    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+    const temp = parseFloat(document.getElementById('rstCrackTemp').value) || null;
+    try {
+        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+            method: 'POST',
+            body: JSON.stringify({ event_type: 'FIRST_CRACK', elapsed_seconds: elapsed, temp: temp, memo: '' }),
+        });
+        _rstFirstCrackTime = elapsed;
+        closeModal();
+        _addEventToLog('FIRST_CRACK', elapsed, temp, null);
+        showToast('1\uCC28\uD06C\uB799 \uAE30\uB85D');
+    } catch (e) {}
+}
+
+// ── 화력 변경 모달 ──
+function rstOpenHeatChangeModal() {
+    if (!_rstSessionId) return;
+    document.getElementById('rstHeatTemp').value = '';
+    document.getElementById('rstHeatValue').value = '';
+    document.getElementById('modalOverlay').classList.add('active');
+    document.getElementById('rstHeatModal').classList.add('active');
+    setTimeout(() => document.getElementById('rstHeatTemp').focus(), 50);
+}
+
+async function rstConfirmHeatChange() {
+    if (!_rstSessionId) return;
+    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+    const temp = parseFloat(document.getElementById('rstHeatTemp').value) || null;
+    const value = parseFloat(document.getElementById('rstHeatValue').value) || null;
+    try {
+        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+            method: 'POST',
+            body: JSON.stringify({ event_type: 'HEAT_CHANGE', elapsed_seconds: elapsed, temp: temp, value: value, memo: '' }),
+        });
+        closeModal();
+        _addEventToLog('HEAT_CHANGE', elapsed, temp, value);
+        showToast('\uD654\uB825 \uBCC0\uACBD \uAE30\uB85D');
+    } catch (e) {}
+}
+
+// ── 종료 모달 ──
+function rstOpenEndModal() {
+    if (!_rstSessionId) return;
+    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+    document.getElementById('rstEndTime').value = '';
+    document.getElementById('rstEndTemp').value = '';
+    document.getElementById('modalOverlay').classList.add('active');
+    document.getElementById('rstEndModal').classList.add('active');
+    setTimeout(() => document.getElementById('rstEndTime').focus(), 50);
+}
+
+async function rstConfirmEnd() {
+    if (!_rstSessionId) return;
+    const timeVal = document.getElementById('rstEndTime').value.trim();
+    if (!timeVal) {
+        showToast('\uC885\uB8CC \uC2DC\uAC04\uC744 \uC785\uB825\uD574\uC8FC\uC138\uC694', 'error');
+        document.getElementById('rstEndTime').focus();
+        return;
+    }
+    const elapsed = _parseTimeInput(timeVal);
+    if (elapsed <= 0) {
+        showToast('\uC885\uB8CC \uC2DC\uAC04\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4', 'error');
+        document.getElementById('rstEndTime').focus();
+        return;
+    }
+    const tempVal = document.getElementById('rstEndTemp').value.trim();
+    if (!tempVal) {
+        showToast('\uBC30\uCD9C \uC628\uB3C4\uB97C \uC785\uB825\uD574\uC8FC\uC138\uC694', 'error');
+        document.getElementById('rstEndTemp').focus();
+        return;
+    }
+    const temp = parseFloat(tempVal);
+
+    try {
+        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+            method: 'POST',
+            body: JSON.stringify({
+                event_type: 'END',
+                elapsed_seconds: elapsed,
+                temp: temp,
+                memo: '',
+            }),
+        });
+        closeModal();
+
+        // 타이머 정지
+        if (_rstTimerInterval) {
+            clearInterval(_rstTimerInterval);
+            _rstTimerInterval = null;
+        }
+
+        // 완료 정보
+        const recipeName = document.getElementById('rstSessionName').textContent;
+        const devTime = _rstFirstCrackTime != null ? _fmtTime(elapsed - _rstFirstCrackTime) : '-';
+        document.getElementById('rstCompleteInfo').innerHTML =
+            `<strong>${recipeName}</strong> | \uBC30\uCD9C \uC628\uB3C4: ${temp || '-'}\u2103 | \uC18C\uC694\uC2DC\uAC04: ${_fmtTime(elapsed)} | \uB514\uBCA8\uB86D: ${devTime}`;
+
+        _showView('complete');
+        showToast('\uB85C\uC2A4\uD305 \uC644\uB8CC');
+    } catch (e) {}
+}
+
+// ── 메모 ──
+async function rstSaveMemo() {
+    if (!_rstSessionId) return;
+    const memo = document.getElementById('rstMemo').value.trim();
+    if (!memo) return;
+    try {
+        await api(`/api/roasting/sessions/${_rstSessionId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ memo: memo }),
+        });
+        showToast('\uBA54\uBAA8 \uC800\uC7A5');
+    } catch (e) {}
+}
+
+// ── 이벤트 로그 UI ──
+function _addEventToLog(type, elapsed, temp, value) {
+    const el = document.getElementById('rstEventLog');
+    // 빈 상태 메시지 제거
+    const emptyMsg = el.querySelector('div[style*="text-align:center"]');
+    if (emptyMsg) emptyMsg.remove();
+
+    const colors = { TP: '#60a5fa', HEAT_CHANGE: '#fb923c', FIRST_CRACK: '#f472b6', END: '#ef4444' };
+    const color = colors[type] || 'var(--text-muted)';
+    const label = _eventLabel(type);
+    const extra = value != null ? ` (\uD654\uB825:${value})` : '';
+    const tempStr = temp != null ? `${temp}\u2103` : '';
+
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-light);font-size:12px';
+    div.innerHTML = `
+        <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:600;color:#fff;background:${color}">${label}</span>
+        <span style="color:var(--text-secondary);font-weight:600">${_fmtTime(elapsed)}</span>
+        <span style="color:var(--text-muted)">${tempStr}${extra}</span>
+    `;
+    el.prepend(div);
+}
+
+function _eventLabel(type) {
+    return { TP: 'TP', HEAT_CHANGE: '\uD654\uB825\uBCC0\uACBD', FIRST_CRACK: '1\uCC28\uD06C\uB799', END: '\uC885\uB8CC' }[type] || type;
+}
+
+// ── 뷰 전환 ──
+function _showView(view) {
+    document.getElementById('roastingSetup').style.display = view === 'setup' ? '' : 'none';
+    document.getElementById('roastingActive').style.display = view === 'active' ? '' : 'none';
+    document.getElementById('roastingComplete').style.display = view === 'complete' ? '' : 'none';
+}
+
+// ── 완료 후 ──
+function rstContinueBatch() {
+    _rstSessionId = null;
+    _showView('setup');
+    // _rstLastSettings는 유지되므로 loadRoastingTab에서 자동 복원
+    loadRoastingTab();
+}
+
+// ── 세션 재개 ──
+async function rstResumeSession(sessionId) {
+    try {
+        const s = await api(`/api/roasting/sessions/${sessionId}`);
+        _rstSessionId = s.id;
+        _rstFirstCrackTime = null;
+        _rstLastHighlightMin = -1;
+
+        // started_at + 오프셋에서 경과 시간 복원
+        const startedAt = new Date(s.started_at);
+        _rstOffsetSeconds = s.timer_offset_seconds || 0;
+        _rstStartTime = startedAt.getTime() - (_rstOffsetSeconds * 1000);
+
+        // 세션 정보 표시
+        document.getElementById('rstSessionName').textContent = s.recipe_name;
+        document.getElementById('rstSessionRoaster').textContent = `(${s.roaster_name})`;
+
+        // 배치 진행률
+        _updateBatchProgress(s.roaster_id, s.recipe_id);
+
+        // 직전 배치 로그 로드
+        _rstPrevLogs = [];
+        try {
+            const prev = await api(`/api/roasting/sessions/${_rstSessionId}/previous-logs`);
+            _rstPrevLogs = prev.logs || [];
+        } catch (e) {}
+
+        // 온도 로그 테이블 빌드
+        _buildLogTable();
+
+        // 기존 로그 복원
+        (s.logs || []).forEach(l => {
+            const min = Math.floor(l.elapsed_seconds / 60);
+            const input = document.querySelector(`.rst-temp-input[data-min="${min}"]`);
+            if (input && l.temp != null) input.value = l.temp;
+            const rorEl = document.getElementById(`rstRor_${min}`);
+            if (rorEl && l.ror != null) rorEl.textContent = l.ror > 0 ? `+${l.ror}` : l.ror;
+        });
+
+        // 기존 이벤트 복원
+        document.getElementById('rstEventLog').innerHTML = '';
+        const events = (s.events || []).sort((a, b) => b.elapsed_seconds - a.elapsed_seconds);
+        events.forEach(e => {
+            _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value);
+            if (e.event_type === 'FIRST_CRACK') {
+                _rstFirstCrackTime = e.elapsed_seconds;
+            }
+        });
+        if (events.length === 0) {
+            document.getElementById('rstEventLog').innerHTML = '<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px">\uC774\uBCA4\uD2B8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4</div>';
+        }
+
+        // 현재 온도/RoR 표시
+        const lastLog = (s.logs || []).filter(l => l.temp != null).sort((a, b) => b.elapsed_seconds - a.elapsed_seconds)[0];
+        if (lastLog) {
+            document.getElementById('rstCurrentTemp').textContent = `${lastLog.temp}\u2103`;
+            if (lastLog.ror != null) document.getElementById('rstCurrentRor').textContent = `${lastLog.ror > 0 ? '+' : ''}${lastLog.ror}`;
+        }
+
+        // 디벨롭 타임 표시
+        if (_rstFirstCrackTime != null) {
+            document.getElementById('rstDevTimeWrap').style.display = '';
+        }
+
+        // 타이머 시작
+        _startTimer();
+
+        // 뷰 전환
+        _showView('active');
+
+        // 키보드 단축키
+        document.removeEventListener('keydown', _rstKeyHandler);
+        document.addEventListener('keydown', _rstKeyHandler);
+
+        showToast('\uC138\uC158 \uC774\uC5B4\uD558\uAE30');
+    } catch (e) {
+        showToast('\uC138\uC158 \uBCF5\uC6D0 \uC2E4\uD328', 'error');
+    }
+}
+
+function rstNewSession() {
+    _rstSessionId = null;
+    _rstLastSettings = null;
+    _showView('setup');
+    document.getElementById('roastingSetupForm').reset();
+    loadRoastingTab();
+}
+
+async function _updateBatchProgress(roasterId, recipeId) {
+    const el = document.getElementById('rstBatchProgress');
+    try {
+        const plans = await api('/api/roasting/plans');
+        const plan = (plans || []).find(p => p.roaster_id === parseInt(roasterId) && p.recipe_id === parseInt(recipeId));
+        if (plan) {
+            el.textContent = `${plan.completed_count + 1}/${plan.batch_count} \uBC30\uCE58`;
+            el.style.display = '';
+        } else {
+            el.style.display = 'none';
+        }
+    } catch (e) {
+        el.style.display = 'none';
+    }
+}
+
+function _rstUpdatePlanFullRecipeDropdown() {
+    const groups = {};
+    _rstAllRecipes.forEach(r => {
+        const rname = r.roaster_name || '미지정';
+        if (!groups[rname]) groups[rname] = [];
+        groups[rname].push(r);
+    });
+    let html = '<option value="">블렌딩 선택</option>';
+    Object.keys(groups).sort((a, b) => a.localeCompare(b, 'ko')).forEach(rname => {
+        html += `<optgroup label="${rname}">`;
+        groups[rname].forEach(r => { html += `<option value="${r.id}" data-roaster="${r.roaster_id}">${r.name}</option>`; });
+        html += '</optgroup>';
+    });
+    document.getElementById('rstPlanRecipe').innerHTML = html;
+}
+
+function rstOnPlanRecipeChange() {
+    const sel = document.getElementById('rstPlanRecipe');
+    const opt = sel.options[sel.selectedIndex];
+    if (opt && opt.dataset.roaster) {
+        document.getElementById('rstPlanRoaster').value = opt.dataset.roaster;
+    }
+}
+
+// ── 당일 생산 계획 ──
+async function rstLoadPlans() {
+    const list = document.getElementById('rstPlanList');
+    const empty = document.getElementById('rstPlanEmpty');
+    try {
+        const plans = await api('/api/roasting/plans');
+        if (!plans || plans.length === 0) {
+            list.innerHTML = '';
+            empty.style.display = '';
+            return;
+        }
+        empty.style.display = 'none';
+        list.innerHTML = plans.map(p => {
+            const pct = p.batch_count > 0 ? Math.round(p.completed_count / p.batch_count * 100) : 0;
+            const isDone = p.completed_count >= p.batch_count;
+            const barColor = isDone ? '#34d399' : 'var(--gold)';
+            return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-light);${isDone ? 'opacity:0.5' : ''}">
+                <div style="flex:1;min-width:0">
+                    <div style="font-size:13px;font-weight:600;color:var(--text-primary)">${p.recipe_name}</div>
+                    <div style="font-size:11px;color:var(--text-muted)">${p.roaster_name}</div>
+                </div>
+                <div style="width:60px;text-align:right;font-size:13px;font-weight:600;color:${barColor}">${p.completed_count}/${p.batch_count}</div>
+                <div style="width:60px;background:var(--bg-elevated);border-radius:3px;height:6px;overflow:hidden">
+                    <div style="width:${pct}%;height:100%;background:${barColor};border-radius:3px;transition:width 0.3s"></div>
+                </div>
+                <button class="btn-icon" onclick="rstDeletePlan(${p.id})" title="\uC0AD\uC81C" style="color:var(--error);font-size:10px">\u2715</button>
+            </div>`;
+        }).join('');
+    } catch (e) {
+        list.innerHTML = '';
+        empty.style.display = '';
+    }
+}
+
+async function rstAddPlan() {
+    const roasterId = document.getElementById('rstPlanRoaster').value;
+    const recipeId = document.getElementById('rstPlanRecipe').value;
+    const batch = parseInt(document.getElementById('rstPlanBatch').value) || 1;
+    if (!recipeId || !roasterId) {
+        showToast('\uBE14\uB80C\uB529\uC744 \uC120\uD0DD\uD574\uC8FC\uC138\uC694', 'error');
+        return;
+    }
+    try {
+        await api(`/api/roasting/plans?roaster_id=${roasterId}&recipe_id=${recipeId}&batch_count=${batch}`, { method: 'POST' });
+        showToast('\uACC4\uD68D \uCD94\uAC00');
+        await rstLoadPlans();
+    } catch (e) {}
+}
+
+async function rstDeletePlan(id) {
+    try {
+        await api(`/api/roasting/plans/${id}`, { method: 'DELETE' });
+        await rstLoadPlans();
+    } catch (e) {}
+}
+
+// ── 생산입력 가입력 대기 (블렌딩별 그룹핑) ──
+async function loadProductionDrafts() {
+    const section = document.getElementById('prodDraftSection');
+    const body = document.getElementById('prodDraftBody');
+    const countEl = document.getElementById('prodDraftCount');
+
+    try {
+        const drafts = await api('/api/roasting/sessions?confirmed=false');
+        const pending = (drafts || []).filter(d => d.ended_at);
+
+        if (pending.length === 0) {
+            section.style.display = 'none';
+            return;
+        }
+        section.style.display = '';
+        countEl.textContent = `${pending.length}\uAC74 \uB300\uAE30 \uC911`;
+
+        // \uBE14\uB80C\uB529\uBCC4 \uADF8\uB8F9\uD551 (date + recipe_name \uAE30\uC900)
+        const groups = {};
+        pending.forEach(d => {
+            const key = `${d.date}__${d.recipe_name}__${d.roaster_name}`;
+            if (!groups[key]) groups[key] = { date: d.date, recipe_name: d.recipe_name, roaster_name: d.roaster_name, items: [] };
+            groups[key].items.push(d);
+        });
+
+        let html = '';
+        Object.values(groups).forEach((g, gi) => {
+            const totalWeight = g.items.reduce((sum, d) => sum + (d.in_weight || 0), 0);
+            const batchCount = g.items.length;
+            const groupId = `draftGroup_${gi}`;
+
+            html += `
+            <div style="border-bottom:1px solid var(--border)">
+                <div style="display:flex;align-items:center;padding:16px 24px;cursor:pointer;gap:16px" onclick="document.getElementById('${groupId}').style.display=document.getElementById('${groupId}').style.display==='none'?'':'none';this.querySelector('.draft-arrow').classList.toggle('draft-arrow-open')">
+                    <span class="draft-arrow" style="display:inline-block;transition:transform 0.2s;font-size:11px;color:var(--text-muted)">\u25B6</span>
+                    <div style="flex:1;min-width:0">
+                        <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:2px">
+                            <span style="font-size:15px;font-weight:700;color:var(--text-primary)">${g.recipe_name}</span>
+                            <span style="font-size:13px;color:var(--text-muted)">${g.roaster_name}</span>
+                        </div>
+                        <span style="font-size:12px;color:var(--text-muted)">${g.date}</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:20px;flex-shrink:0">
+                        <div style="text-align:center">
+                            <div style="font-size:10px;color:var(--text-muted);margin-bottom:2px">\uBC30\uCE58</div>
+                            <div style="font-size:16px;font-weight:700;color:var(--text-primary)">${batchCount}</div>
+                        </div>
+                        <div style="text-align:center">
+                            <div style="font-size:10px;color:var(--text-muted);margin-bottom:2px">\uCD1D \uD22C\uC785\uB7C9</div>
+                            <div style="font-size:16px;font-weight:700;color:var(--gold)">${totalWeight ? totalWeight.toFixed(1) + 'kg' : '-'}</div>
+                        </div>
+                        <button class="btn btn-sm btn-primary" onclick="event.stopPropagation();confirmDraftGroup([${g.items.map(d=>d.id).join(',')}])" style="font-size:13px;padding:8px 18px;font-weight:600">\uC77C\uAD04 \uD655\uC815</button>
+                    </div>
+                </div>
+                <div id="${groupId}" style="display:none;background:var(--bg-elevated)">
+                    <table style="width:100%;border-collapse:collapse">
+                        <thead><tr>
+                            <th style="padding:10px 20px 10px 48px;text-align:left;font-size:12px;color:var(--text-muted);font-weight:600">\uB2F4\uB2F9\uC790</th>
+                            <th style="padding:10px 20px;text-align:right;font-size:12px;color:var(--text-muted);font-weight:600">\uD22C\uC785\uB7C9</th>
+                            <th style="padding:10px 20px;text-align:center;font-size:12px;color:var(--text-muted);font-weight:600">\uAC00\uC5F4\uC2DC\uAC04</th>
+                            <th style="padding:10px 20px;text-align:center;font-size:12px;color:var(--text-muted);font-weight:600">\uC2DC\uC791</th>
+                            <th style="width:100px"></th>
+                        </tr></thead>
+                        <tbody>${g.items.map(d => {
+                            const dur = d.ended_at && d.started_at ? _calcDraftDuration(d.started_at, d.ended_at) : '-';
+                            const startT = d.started_at ? new Date(d.started_at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}) : '-';
+                            return `<tr style="border-top:1px solid var(--border-light)">
+                                <td style="padding:10px 20px 10px 48px;font-size:13px">${d.operator_name}</td>
+                                <td style="padding:10px 20px;text-align:right;font-size:13px">${d.in_weight ? d.in_weight + 'kg' : '-'}</td>
+                                <td style="padding:10px 20px;text-align:center;font-size:13px;font-family:monospace">${dur}</td>
+                                <td style="padding:10px 20px;text-align:center;font-size:13px;font-family:monospace">${startT}</td>
+                                <td style="padding:10px 14px;text-align:center;white-space:nowrap">
+                                    <button class="btn btn-sm" onclick="confirmDraftSession(${d.id})" style="font-size:12px;padding:5px 12px">\uD655\uC815</button>
+                                    <button class="btn-icon" onclick="dismissDraft(${d.id})" title="\uC0AD\uC81C" style="color:var(--error);font-size:13px;margin-left:4px">\u2715</button>
+                                </td>
+                            </tr>`;
+                        }).join('')}</tbody>
+                    </table>
+                </div>
+            </div>`;
+        });
+
+        body.innerHTML = `<style>.draft-arrow-open{transform:rotate(90deg)!important}</style>` + html;
+    } catch (e) {
+        section.style.display = 'none';
+    }
+}
+
+function _calcDraftDuration(startStr, endStr) {
+    const start = new Date(startStr);
+    const end = new Date(endStr);
+    const diffSec = Math.floor((end - start) / 1000);
+    if (diffSec < 0) return '-';
+    const m = Math.floor(diffSec / 60);
+    const s = diffSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+async function confirmDraftGroup(ids) {
+    if (!confirm(`${ids.length}\uAC74\uC744 \uC77C\uAD04 \uD655\uC815\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) return;
+    let forceAll = false;
+    try {
+        for (const id of ids) {
+            try {
+                const url = forceAll
+                    ? `/api/roasting/sessions/${id}/confirm?force=true`
+                    : `/api/roasting/sessions/${id}/confirm`;
+                await api(url, { method: 'POST' });
+            } catch (e) {
+                if (e.stockShortage && !forceAll) {
+                    const msg = e.shortages.map(s =>
+                        `\u2022 ${s.bean_name}: \uD604\uC7AC ${s.current_stock}kg / \uD544\uC694 ${s.need_kg}kg (\uBD80\uC871 ${s.shortage}kg)`
+                    ).join('\n');
+                    if (confirm(`\u26A0\uFE0F \uC7AC\uACE0 \uBD80\uC871 \uACBD\uACE0\n\n${msg}\n\n\uADF8\uB798\uB3C4 \uC804\uCCB4 \uC9C4\uD589\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) {
+                        forceAll = true;
+                        await api(`/api/roasting/sessions/${id}/confirm?force=true`, { method: 'POST' });
+                    } else {
+                        showToast('\uD655\uC815 \uCDE8\uC18C', 'error');
+                        loadProductionDrafts();
+                        return;
+                    }
+                } else {
+                    throw e;
+                }
+            }
+        }
+        showToast(`${ids.length}\uAC74 \uD655\uC815 \uC644\uB8CC`);
+        loadProductionDrafts();
+    } catch (e) {}
+}
+
+async function confirmDraftSession(sessionId, force = false) {
+    try {
+        const url = force
+            ? `/api/roasting/sessions/${sessionId}/confirm?force=true`
+            : `/api/roasting/sessions/${sessionId}/confirm`;
+        await api(url, { method: 'POST' });
+        showToast('\uD655\uC815 \uC644\uB8CC');
+        loadProductionDrafts();
+    } catch (e) {
+        if (e.stockShortage) {
+            const msg = e.shortages.map(s =>
+                `\u2022 ${s.bean_name}: \uD604\uC7AC ${s.current_stock}kg / \uD544\uC694 ${s.need_kg}kg (\uBD80\uC871 ${s.shortage}kg)`
+            ).join('\n');
+            if (confirm(`\u26A0\uFE0F \uC7AC\uACE0 \uBD80\uC871 \uACBD\uACE0\n\n${msg}\n\n\uADF8\uB798\uB3C4 \uC9C4\uD589\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) {
+                confirmDraftSession(sessionId, true);
+            }
+        }
+    }
+}
+
+async function dismissDraft(sessionId) {
+    if (!confirm('\uC774 \uAC00\uC785\uB825\uC744 \uC0AD\uC81C\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?')) return;
+    try {
+        await api(`/api/roasting/sessions/${sessionId}`, { method: 'DELETE' });
+        showToast('\uC0AD\uC81C \uC644\uB8CC');
+        loadProductionDrafts();
+    } catch (e) {}
+}

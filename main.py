@@ -60,7 +60,7 @@ from routers import (
     forecast, shipment, production, stock, closing, closing_coffee, closing_excel,
     simulation, dashboard, ticker, audit_log,
     consumption_analysis, cost_analysis, journal, market_price, todos, settings,
-    chat, shipment_upload
+    chat, shipment_upload, roasting
 )
 
 logger = logging.getLogger("roastlab")
@@ -177,6 +177,7 @@ app.include_router(closing.router, prefix="/api/closing", tags=["월말결산-�
 app.include_router(closing_coffee.router, prefix="/api/closing", tags=["월말결산-원두"])
 app.include_router(closing_excel.router, prefix="/api/closing", tags=["월말결산-엑셀"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["R&D 시뮬레이션"])
+app.include_router(roasting.router, prefix="/api/roasting", tags=["로스팅"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["대시보드"])
 app.include_router(ticker.router, prefix="/api/dashboard", tags=["대시보드"])
 app.include_router(audit_log.router, prefix="/api/audit-log", tags=["변경 이력"])

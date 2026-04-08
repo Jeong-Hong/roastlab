@@ -337,11 +337,14 @@ async function loadCoffeeClosing() {
             prevEl.textContent = `${formatNumber(data.prev_carryover || 0)} kg`;
         }
 
-        // 기재고(원두) = 전월이월 + 당월생산
+        // 기재고(원두) = 전월이월 + 당월생산 - 출고량
         const sysProd = document.getElementById('coffeeSystemProd');
         sysProd.innerHTML = `${formatNumber(data.system_production || 0)} kg`;
-        if (data.prev_carryover) {
-            sysProd.innerHTML += `<div style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-top:4px">이월 ${formatNumber(data.prev_carryover)}kg + 생산 ${formatNumber(data.month_production || 0)}kg</div>`;
+        const shipment = data.month_shipment || 0;
+        if (data.prev_carryover || shipment) {
+            let breakdown = `이월 ${formatNumber(data.prev_carryover || 0)}kg + 생산 ${formatNumber(data.month_production || 0)}kg`;
+            if (shipment > 0) breakdown += ` - 출고 ${formatNumber(shipment)}kg`;
+            sysProd.innerHTML += `<div style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-top:4px">${breakdown}</div>`;
         }
 
         // 실생산재고

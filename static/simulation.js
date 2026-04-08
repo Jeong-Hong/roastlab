@@ -115,7 +115,25 @@ function closeSimModal() {
 function updateCompareBtn() {
     const checked = document.querySelectorAll('.sim-check:checked');
     const btn = document.getElementById('btnCompare');
+    const delBtn = document.getElementById('btnBatchDelete');
     const hint = document.getElementById('compareHint');
+
+    // 선택 삭제 버튼
+    if (checked.length >= 1) {
+        delBtn.style.display = '';
+        delBtn.disabled = false;
+        delBtn.style.opacity = '1';
+        delBtn.style.cursor = 'pointer';
+        delBtn.style.background = 'rgba(239,68,68,0.12)';
+        delBtn.style.color = '#ef4444';
+        delBtn.style.borderColor = 'rgba(239,68,68,0.25)';
+        delBtn.textContent = `${checked.length}개 삭제`;
+    } else {
+        delBtn.style.display = 'none';
+        delBtn.disabled = true;
+    }
+
+    // 비교 버튼
     if (checked.length >= 2) {
         btn.disabled = false;
         btn.style.opacity = '1';
@@ -189,6 +207,7 @@ async function compareSimulations() {
                 <div style="text-align:center;margin-bottom:14px">
                     <div style="font-size:28px;font-weight:700;color:${isMin ? '#34d399' : 'var(--text-primary)'}">₩${formatNumber(cost)}</div>
                     <div style="font-size:11px;color:var(--text-muted)">원/kg</div>
+                    <div style="font-size:14px;font-weight:600;color:var(--gold);margin-top:4px">\uD310\uB9E4\uAC00 \u20A9${formatNumber(cost + 6500)}/kg</div>
                     ${diff > 0 ? `<div style="font-size:12px;color:#fb923c;margin-top:4px">+₩${formatNumber(diff)} (+${diffP}%)</div>` : ''}
                 </div>
 
@@ -600,6 +619,23 @@ async function deleteSimulation(id) {
     try {
         await api(`/api/simulation/${id}`, { method: 'DELETE' });
         showToast('시뮬레이션 삭제 완료');
+        loadSimulations();
+    } catch (e) { }
+}
+
+async function batchDeleteSimulations() {
+    const checked = [...document.querySelectorAll('.sim-check:checked')];
+    if (checked.length === 0) return;
+    const names = checked.map(c => c.dataset.name).join(', ');
+    if (!confirm(`${checked.length}개 시뮬레이션을 삭제하시겠습니까?\n\n${names}`)) return;
+    try {
+        const ids = checked.map(c => parseInt(c.value));
+        await api('/api/simulation/batch-delete', {
+            method: 'POST',
+            body: JSON.stringify(ids),
+        });
+        showToast(`${checked.length}개 시뮬레이션 삭제 완료`);
+        document.getElementById('simulationDetail').style.display = 'none';
         loadSimulations();
     } catch (e) { }
 }

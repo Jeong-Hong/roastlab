@@ -186,6 +186,8 @@ function switchTab(tabName) {
         'cost': loadCostAnalysis,
         'market-price': loadMarketPrice,
         'forecast': loadForecastTab,
+        'roasting': loadRoastingTab,
+        'roasting-records': loadRoastingRecords,
     };
     if (loaders[tabName]) loaders[tabName]();
 }

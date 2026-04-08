@@ -94,13 +94,16 @@ function applyRecipeFilters() {
         filtered = filtered.filter(r => (r.tag || '') === _currentTagFilter);
     }
 
-    // 텍스트 검색
+    // 텍스트 검색 (다중 키워드: 공백 또는 쉼표 구분, 모두 포함)
     if (q) {
+        const keywords = q.split(/[\s,]+/).filter(Boolean);
         filtered = filtered.filter(r => {
             if (_recipeFilterMode === 'name') {
-                return r.name.toLowerCase().includes(q);
+                const name = r.name.toLowerCase();
+                return keywords.every(kw => name.includes(kw));
             } else {
-                return (r.items || []).some(item => (item.green_bean_name || '').toLowerCase().includes(q));
+                const beanNames = (r.items || []).map(item => (item.green_bean_name || '').toLowerCase()).join(' ');
+                return keywords.every(kw => beanNames.includes(kw));
             }
         });
     }
@@ -630,6 +633,9 @@ function moveProdRecipe(btn, direction) {
 async function loadProductionPage() {
     // 날짜 기본값
     document.getElementById('prodDate').value = todayStr();
+
+    // 가입력 대기 목록 로드
+    loadProductionDrafts();
 
     try {
         const [recipes, roasters] = await Promise.all([

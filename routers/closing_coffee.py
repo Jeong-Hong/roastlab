@@ -8,7 +8,7 @@ from sqlalchemy import extract
 from database import get_db
 from models import (
     MonthlyClosingCoffee, ProductionLog, BlendRecipe, StockIn,
-    GreenBean, AuditLog
+    GreenBean, AuditLog, DailyShipment
 )
 from schemas import CoffeeClosingActualUpdate, CoffeeClosingConfirm
 
@@ -77,11 +77,21 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
     for d in detail_list:
         d["total_kg"] = round(d["total_kg"], 2)
 
-    system_stock = round(prev_carryover + month_production, 2)
+    # 당월 출고량 (DailyShipment 합계)
+    month_shipment = 0.0
+    shipments = db.query(DailyShipment).filter(
+        extract("year", DailyShipment.shipment_date) == year,
+        extract("month", DailyShipment.shipment_date) == month,
+    ).all()
+    for s in shipments:
+        month_shipment += s.quantity_kg
+
+    system_stock = round(prev_carryover + month_production - month_shipment, 2)
 
     return {
         "prev_carryover": round(prev_carryover, 2),
         "month_production": round(month_production, 2),
+        "month_shipment": round(month_shipment, 2),
         "total": system_stock,
         "details": detail_list,
         "has_prev_closing": has_prev_closing,
@@ -110,6 +120,7 @@ def get_coffee_closing_preview(
             "year": year, "month": month,
             "prev_carryover": calc["prev_carryover"],
             "month_production": calc["month_production"],
+            "month_shipment": calc["month_shipment"],
             "system_production": calc["total"],
             "actual_stock": existing.actual_stock,
             "variance": round(calc["total"] - (existing.actual_stock or 0), 2) if existing.actual_stock is not None else 0,
@@ -123,6 +134,7 @@ def get_coffee_closing_preview(
         "year": year, "month": month,
         "prev_carryover": calc["prev_carryover"],
         "month_production": calc["month_production"],
+        "month_shipment": calc["month_shipment"],
         "system_production": calc["total"],
         "actual_stock": None,
         "variance": 0,
