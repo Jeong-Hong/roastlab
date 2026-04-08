@@ -6,16 +6,17 @@
   cost_per_batch = Σ(batch_weight × 배합비% / 100 × 생두 kg당 가격)
   cost_per_kg = cost_per_batch / output_weight
 """
-from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import desc
-import re
 import io
+import re
 from datetime import date as dt_date
 
+from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
+from sqlalchemy import desc
+from sqlalchemy.orm import Session, joinedload
+
 from database import get_db
-from models import BlendRecipe, RecipeItem, GreenBean, StockIn, AuditLog, CostHistory
+from models import AuditLog, BlendRecipe, CostHistory, GreenBean, RecipeItem, StockIn
 
 router = APIRouter()
 
@@ -155,7 +156,6 @@ def get_cost_analysis(db: Session = Depends(get_db)):
     prev_price_cache = {}
 
     # CostHistory에서 각 레시피의 최근 2건씩 미리 조회
-    from sqlalchemy import func as sa_func
     cost_hist_map = {}  # recipe_id -> [newest, second_newest, ...]
     for recipe in recipes:
         recent = (
@@ -268,8 +268,9 @@ def get_cost_history(recipe_id: int, db: Session = Depends(get_db)):
 def export_cost_excel(db: Session = Depends(get_db)):
     """원가 분석 데이터를 스타일 적용된 xlsx로 다운로드 (로스터별 산출식 포함)"""
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+
     from models import Roaster
 
     # 원가 분석 데이터

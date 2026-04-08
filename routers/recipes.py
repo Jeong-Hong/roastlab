@@ -3,12 +3,13 @@
 배합비 관리 + 원가 계산 포함
 """
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
-from models import BlendRecipe, RecipeItem, GreenBean, Roaster, CostHistory
-from schemas import RecipeCreate, RecipeUpdate, RecipeResponse, RecipeItemResponse
+from models import BlendRecipe, CostHistory, GreenBean, RecipeItem, Roaster
+from schemas import RecipeCreate, RecipeItemResponse, RecipeResponse, RecipeUpdate
 from utils import audit_log
 
 router = APIRouter()
@@ -339,11 +340,11 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
     각 카드: 생두명 | 투입량 | 누적 | 종량
     """
     from io import BytesIO
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    from fastapi.responses import StreamingResponse
 
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
     from sqlalchemy import or_
 
     # 활성 레시피만 조회 (단종 제외), sort_order 기반 정렬
@@ -352,7 +353,7 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
         joinedload(BlendRecipe.items).joinedload(RecipeItem.green_bean).joinedload(GreenBean.supplier),
     ).filter(
         BlendRecipe.is_active == True,
-        or_(BlendRecipe.tag == None, BlendRecipe.tag != 'discontinued'),
+        or_(BlendRecipe.tag.is_(None), BlendRecipe.tag != 'discontinued'),
     ).order_by(BlendRecipe.sort_order, BlendRecipe.name).all()
 
     # 로스터별 그룹핑
@@ -379,7 +380,6 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
     header_font = Font(bold=True, size=16, color="006100")
     data_font = Font(size=16, color="333333")
     data_font_bold = Font(bold=True, size=16, color="333333")
-    title_font = Font(bold=True, size=18, color="333333")
     thin_border = Border(
         left=Side(style="thin", color="B0B0B0"),
         right=Side(style="thin", color="B0B0B0"),
@@ -446,7 +446,7 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
 
             items = []
             cumulative = 0
-            for i, item in enumerate(sorted_items):
+            for i, _item in enumerate(sorted_items):
                 input_kg = distributed[i]
                 cumulative = round(cumulative + input_kg, 1)
                 items.append({

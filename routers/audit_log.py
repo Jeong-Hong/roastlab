@@ -1,7 +1,6 @@
 """
 변경 이력(Audit Log) 조회 API
 """
-from typing import List
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 

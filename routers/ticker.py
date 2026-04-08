@@ -3,8 +3,10 @@
 Yahoo Finance에서 KC=F, USDKRW=X 실시간 조회 (10분 캐시)
 """
 from datetime import datetime
+
 import httpx
 from fastapi import APIRouter
+
 from cache import cache_get, cache_set
 
 router = APIRouter()

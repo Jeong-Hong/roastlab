@@ -2,17 +2,16 @@
 AI Chat Assistant router - Google GenAI SDK (new)
 Fetches context via existing internal APIs, then queries Gemini.
 """
-from datetime import datetime, timezone, timedelta
 import json
 import logging
 import urllib.request
-from typing import Optional, List
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
-
 from google import genai
 from google.genai import types
+from pydantic import BaseModel
 
 from config import settings
 

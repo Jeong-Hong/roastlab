@@ -2,13 +2,14 @@
 생두(GreenBean) CRUD API + 변경 이력 로깅
 """
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
-from models import GreenBean, GreenBeanSupplier, Supplier, RecipeItem, BlendRecipe, DailyConsumption, ProductionLog
-from schemas import GreenBeanCreate, GreenBeanUpdate, GreenBeanResponse
+from models import BlendRecipe, DailyConsumption, GreenBean, GreenBeanSupplier, ProductionLog, RecipeItem, Supplier
 from routers.cost_analysis import record_cost_change
+from schemas import GreenBeanCreate, GreenBeanResponse, GreenBeanUpdate
 from utils import audit_log
 
 router = APIRouter()
@@ -213,6 +214,7 @@ def replace_and_deactivate(
 ):
     """블렌딩 배합에서 생두를 교체하고 비활성화 + 소비 패턴 이어받기"""
     from datetime import date, timedelta
+
     from sqlalchemy import func
 
     bean = db.query(GreenBean).options(
@@ -256,9 +258,10 @@ def replace_and_deactivate(
     items = db.query(RecipeItem).filter(RecipeItem.green_bean_id == bean_id).all()
 
     # ── 교체 전 원가 스냅샷 기록 (CostHistory에 변동 전 원가 보존) ──
-    from routers.cost_analysis import _calc_recipe_cost
-    from models import CostHistory
     from sqlalchemy import desc as sa_desc
+
+    from models import CostHistory
+    from routers.cost_analysis import _calc_recipe_cost
     affected_recipe_ids = list(set(item.recipe_id for item in items))
     if affected_recipe_ids:
         affected_recipes = (

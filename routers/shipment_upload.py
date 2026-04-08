@@ -2,18 +2,17 @@
 Shipment Upload API — Excel-based shipment journal upload & name mapping
 """
 import io
-import re
 import logging
+import re
 from datetime import date, datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
 
 from database import get_db
-from models import ShipmentNameMapping, ShipmentDetail, ShipmentUploadLog, BlendRecipe
+from models import BlendRecipe, ShipmentDetail, ShipmentNameMapping, ShipmentUploadLog
 
 logger = logging.getLogger("roastlab")
 router = APIRouter()
@@ -168,7 +167,7 @@ async def upload_shipment_excel(
             ws_xls = wb_xls.sheet_by_index(0)
             rows = [ws_xls.row_values(i) for i in range(ws_xls.nrows)]
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"엑셀 파일 읽기 실패: {str(e)}")
+            raise HTTPException(status_code=400, detail=f"엑셀 파일 읽기 실패: {str(e)}") from e
 
     header_idx, col_map = _find_header_row(rows)
     if header_idx < 0 or "product_name" not in col_map:

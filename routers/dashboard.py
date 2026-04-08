@@ -3,13 +3,13 @@
 요약 통계, 전월 비교, 요일별 생산 패턴, 블렌딩별 생산 추이,
 주간 생산량, 최근 활동, 재고 알림, 월간 소비량
 """
-from datetime import date, timedelta, datetime
-from calendar import monthrange
 from collections import defaultdict
+from datetime import date, datetime, timedelta
+
 import holidays
 from fastapi import APIRouter, Depends
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract
 
 # 한국 공휴일 (자동 확장)
 _kr_holidays = holidays.KR()
@@ -42,15 +42,12 @@ def _add_business_days(start: date, biz_days: int) -> date:
     return cur
 
 from database import get_db
-from models import (
-    ProductionLog, BlendRecipe, Roaster, StockIn, GreenBean,
-    DailyConsumption, DailyShipment, Supplier
-)
+from models import BlendRecipe, DailyConsumption, DailyShipment, GreenBean, ProductionLog, StockIn, Supplier
 from stock_calc import calc_closing_aware_stock
 
 router = APIRouter()
 
-from cache import cache_get, cache_set, cache_invalidate
+from cache import cache_get, cache_set
 
 
 def _calc_production_for_range(db: Session, start: date, end: date):

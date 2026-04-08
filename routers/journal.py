@@ -3,13 +3,14 @@
 생산 입력 데이터를 일/월/연/기간 단위로 조회
 """
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Optional
+
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import extract, func
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract, cast, Date
 
 from database import get_db
-from models import ProductionLog, DailyConsumption, BlendRecipe, Roaster, DailyShipment
+from models import BlendRecipe, DailyShipment, ProductionLog
 
 router = APIRouter(prefix="/api/journal", tags=["journal"])
 
@@ -101,7 +102,6 @@ def get_journal(
     total_output = round(sum(i["output_kg"] for i in items), 2)
 
     # 해당 기간 출고량 합계
-    dates_in_items = set(i["date"] for i in items)
     all_dates = set()
     for log in logs:
         all_dates.add(log.production_date)

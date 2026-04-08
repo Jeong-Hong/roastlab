@@ -3,24 +3,35 @@
 세션 CRUD, 온도 로그, 이벤트, 가입력→확정 처리
 """
 import logging
-from datetime import datetime, timezone, timedelta, date as date_type
+from datetime import date as date_type
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import extract
 
 from database import get_db
 from models import (
-    Operator, RoastingSession, SessionLog, SessionEvent, RoastingPlan,
-    Roaster, BlendRecipe, ProductionLog, DailyConsumption, RecipeItem, GreenBean,
+    BlendRecipe,
+    DailyConsumption,
+    GreenBean,
+    Operator,
+    ProductionLog,
+    RecipeItem,
+    Roaster,
+    RoastingPlan,
+    RoastingSession,
+    SessionEvent,
+    SessionLog,
 )
-from utils import check_closing_lock
-from stock_calc import calc_cumulative_stock
 from schemas.roasting import (
-    SessionCreate, SessionUpdate, SessionLogCreate, SessionEventCreate,
-    OperatorResponse, SessionListResponse, SessionDetailResponse,
-    SessionLogResponse, SessionEventResponse,
+    OperatorResponse,
+    SessionCreate,
+    SessionEventCreate,
+    SessionLogCreate,
+    SessionUpdate,
 )
+from stock_calc import calc_cumulative_stock
+from utils import check_closing_lock
 
 logger = logging.getLogger("roastlab")
 router = APIRouter()

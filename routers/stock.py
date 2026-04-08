@@ -4,21 +4,18 @@
 재고 현황 = 전월이월 + 당월입고 - 당월소비
 """
 from datetime import date
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract, or_
-from cache import cache_invalidate
 
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import extract, func, or_
+from sqlalchemy.orm import Session, joinedload
+
+from cache import cache_invalidate
 from database import get_db
-from models import StockIn, GreenBean, Supplier, DailyConsumption, MonthlyClosing, ProductionLog
+from models import DailyConsumption, GreenBean, MonthlyClosing, ProductionLog, StockIn, Supplier
 from routers.cost_analysis import record_cost_change
-from schemas import (
-    StockInCreate, StockInResponse,
-    InventoryItem, InventorySummary
-)
-from utils import check_closing_lock, audit_log
+from schemas import InventoryItem, InventorySummary, StockInCreate, StockInResponse
 from stock_calc import calc_monthly_stock
+from utils import audit_log, check_closing_lock
 
 router = APIRouter()
 

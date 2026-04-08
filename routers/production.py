@@ -4,16 +4,16 @@
 """
 from datetime import date
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func
 
-from database import get_db
-from models import ProductionLog, DailyConsumption, BlendRecipe, RecipeItem, GreenBean
-from schemas import ProductionCreate, ProductionResponse, ConsumptionDetail
-from utils import check_closing_lock, audit_log
 from cache import cache_invalidate
+from database import get_db
+from models import BlendRecipe, DailyConsumption, GreenBean, ProductionLog, RecipeItem
+from schemas import ConsumptionDetail, ProductionCreate, ProductionResponse
 from stock_calc import calc_cumulative_stock
+from utils import audit_log, check_closing_lock
 
 router = APIRouter()
 

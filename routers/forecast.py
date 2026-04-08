@@ -2,17 +2,15 @@
 생산 예측(Forecast) API
 가중이동평균 기반 주간 생산 예측 + 예측 정확도 조회
 """
-from datetime import date, timedelta
 import math
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
-from models import (
-    ProductionLog, BlendRecipe, RecipeItem, GreenBean,
-    StockIn, ShipmentDetail, ForecastSnapshot
-)
+from models import BlendRecipe, ForecastSnapshot, GreenBean, ProductionLog, RecipeItem, ShipmentDetail
 from stock_calc import calc_closing_aware_stock
 
 router = APIRouter()

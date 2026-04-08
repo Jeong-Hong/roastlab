@@ -7,12 +7,11 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import extract
+from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
-from models import GreenBean, StockIn, MonthlyClosingCoffee
-
+from models import GreenBean, MonthlyClosingCoffee, StockIn
 from routers.closing import get_closing_preview
 from routers.closing_coffee import _calc_system_production
 
@@ -29,7 +28,7 @@ def export_closing_excel(
     월말 결산 엑셀 다운로드
     """
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
     # 결산 데이터 조회 (기존 함수 재활용)
@@ -42,7 +41,6 @@ def export_closing_excel(
     # 스타일 정의
     header_font = Font(bold=True, size=11, color="FFFFFF")
     header_fill = PatternFill(start_color="2D2D2D", end_color="2D2D2D", fill_type="solid")
-    gold_font = Font(bold=True, size=11, color="D4A843")
     total_fill = PatternFill(start_color="F5F0E0", end_color="F5F0E0", fill_type="solid")
     thin_border = Border(
         left=Side(style="thin"),
@@ -161,7 +159,7 @@ def export_closing_excel(
         MonthlyClosingCoffee.month == month,
     ).first()
 
-    ws2 = wb.create_sheet(title=f"원두 결산")
+    ws2 = wb.create_sheet(title="원두 결산")
     ws2.merge_cells('A1:C1')
     t2 = ws2['A1']
     t2.value = f"원두 결산 — {year}년 {month}월"
@@ -179,7 +177,7 @@ def export_closing_excel(
         variance,
         "확정" if confirmed else "미확정",
     ]
-    for col, (label, val) in enumerate(zip(summary_labels, summary_values), 1):
+    for col, (label, val) in enumerate(zip(summary_labels, summary_values, strict=False), 1):
         lc = ws2.cell(row=3, column=col, value=label)
         lc.font = header_font
         lc.fill = header_fill

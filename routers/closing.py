@@ -2,19 +2,18 @@
 월말 결산(MonthlyClosing) API — 생두 결산
 기재고 자동 계산 → 실재고 수기 입력 → 오차/회계반영/익월이월 계산
 """
-from datetime import date
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import extract
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, extract
 
 from database import get_db
-from models import (
-    MonthlyClosing, GreenBean, StockIn, DailyConsumption,
-    ProductionLog, AuditLog
-)
+from models import AuditLog, DailyConsumption, GreenBean, MonthlyClosing, ProductionLog, StockIn
 from schemas import (
-    ClosingItemResponse, ClosingConfirm, ClosingActualStockUpdate,
+    ClosingActualStockUpdate,
+    ClosingConfirm,
+    ClosingItemResponse,
 )
 from stock_calc import calc_monthly_stock
 

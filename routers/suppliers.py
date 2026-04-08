@@ -2,12 +2,13 @@
 생두사(Supplier) CRUD API + 변경 이력 로깅
 """
 from typing import List
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models import Supplier
-from schemas import SupplierCreate, SupplierUpdate, SupplierResponse
+from schemas import SupplierCreate, SupplierResponse, SupplierUpdate
 from utils import audit_log
 
 router = APIRouter()
@@ -69,7 +70,7 @@ def update_supplier(supplier_id: int, data: SupplierUpdate, db: Session = Depend
         changes.append(f"이름: {supplier.name} → {update_data['name']}")
 
     if "contact" in update_data and update_data.get("contact") != getattr(supplier, "contact", None):
-        changes.append(f"연락처 변경")
+        changes.append("연락처 변경")
 
     for key, value in update_data.items():
         setattr(supplier, key, value)
