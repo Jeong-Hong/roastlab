@@ -1,6 +1,7 @@
 """R&D 시뮬레이션 스키마"""
 from datetime import datetime
-from typing import Optional, List
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 

@@ -1,6 +1,7 @@
 """블렌딩 레시피 (BlendRecipe) + 배합 항목 (RecipeItem) 스키마"""
 from datetime import datetime
-from typing import Optional, List
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 

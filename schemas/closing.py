@@ -1,5 +1,6 @@
 """월말 결산 스키마 (생두 + 원두)"""
-from typing import Optional, List
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 

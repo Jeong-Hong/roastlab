@@ -1,6 +1,7 @@
 """공통 스키마: 변경 이력, 시장단가, To-Do"""
 from datetime import date, datetime
 from typing import Optional
+
 from pydantic import BaseModel, Field
 
 

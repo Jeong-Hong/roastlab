@@ -1,6 +1,7 @@
 """로스팅 프로파일 스키마"""
 from datetime import date, datetime
-from typing import Optional, List
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
 
 

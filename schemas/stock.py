@@ -1,6 +1,7 @@
 """입고 (StockIn) + 재고 (Inventory) 스키마"""
 from datetime import date, datetime
 from typing import List
+
 from pydantic import BaseModel, Field
 
 

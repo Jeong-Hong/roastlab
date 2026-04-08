@@ -1,6 +1,7 @@
 """생산 기록 (ProductionLog) 스키마"""
 from datetime import date, datetime
 from typing import List
+
 from pydantic import BaseModel, Field
 
 
