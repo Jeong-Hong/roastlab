@@ -4,9 +4,9 @@ Simple in-memory cache for ROAST LAB.
 Provides TTL-based caching without external dependencies (no Redis needed).
 Ideal for dashboard stats, ticker data, and other frequently read endpoints.
 """
-import time
-import threading
 import logging
+import threading
+import time
 from typing import Any, Optional
 
 logger = logging.getLogger("roastlab.cache")

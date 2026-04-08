@@ -3,11 +3,10 @@ SQLAlchemy 데이터 모델 정의
 커피 로스팅 생산/재고 관리 시스템의 모든 테이블
 """
 from datetime import date, datetime
-from sqlalchemy import (
-    Column, Integer, String, Float, Boolean, Date, DateTime,
-    ForeignKey, Text, UniqueConstraint, func
-)
+
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import relationship
+
 from database import Base
 
 

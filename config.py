@@ -2,8 +2,9 @@
 Application configuration via environment variables.
 Uses pydantic-settings for type-safe config with .env support.
 """
-from pydantic_settings import BaseSettings
 from typing import List
+
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):

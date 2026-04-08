@@ -7,10 +7,11 @@
 모든 함수는 raw float를 반환하며, 반올림은 호출자가 결정.
 """
 from datetime import date
-from sqlalchemy.orm import Session
-from sqlalchemy import func, extract
 
-from models import StockIn, DailyConsumption, ProductionLog, MonthlyClosing
+from sqlalchemy import extract, func
+from sqlalchemy.orm import Session
+
+from models import DailyConsumption, MonthlyClosing, ProductionLog, StockIn
 
 
 def calc_cumulative_stock(db: Session, green_bean_id: int) -> float:

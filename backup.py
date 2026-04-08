@@ -4,10 +4,10 @@ DB 자동 백업 유틸리티
 - 매일 지정 시각에 자동 백업 (백그라운드 스케줄러)
 - 최근 MAX_BACKUPS개만 유지, 오래된 백업 자동 삭제
 """
+import glob
 import logging
 import os
 import shutil
-import glob
 import threading
 import time
 from datetime import datetime, timedelta

@@ -3,10 +3,11 @@ Shared utility functions for routers.
 Consolidates duplicated helpers: closing lock check, audit logging.
 """
 from datetime import date
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from models import MonthlyClosing, AuditLog
+from models import AuditLog, MonthlyClosing
 
 
 def check_closing_lock(db: Session, target_date: date):
