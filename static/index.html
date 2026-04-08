@@ -136,6 +136,12 @@
                 </svg>
                 소비 분석
             </a>
+            <a class="nav-item" data-tab="forecast" onclick="switchTab('forecast')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                </svg>
+                생산 계획
+            </a>
             <a class="nav-item" data-tab="closing" onclick="switchTab('closing')">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -481,16 +487,20 @@
                     <h1>생산 일지</h1>
                     <p class="page-desc">일별 생산 기록을 조회하고 생산 실적을 확인합니다</p>
                 </div>
-                <button class="btn btn-outline" onclick="exportJournalExcel()">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                        <polyline points="7 10 12 15 17 10" />
-                        <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
-                    엑셀 다운로드
-                </button>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <button id="journalExcelBtn" class="btn btn-outline" onclick="exportJournalExcel()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                        </svg>
+                        엑셀 다운로드
+                    </button>
+                </div>
             </div>
 
+            <!-- === 일지 서브뷰 === -->
+            <div id="journalContent">
             <!-- 필터 영역 -->
             <div class="card" style="margin-bottom:16px;padding:16px 20px">
                 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -566,6 +576,75 @@
                     </thead>
                     <tbody id="journalTable"></tbody>
                 </table>
+            </div>
+            </div>
+        </section>
+
+        <!-- 생산 계획 -->
+        <section class="page" id="page-forecast">
+            <div class="page-header">
+                <div>
+                    <h1>생산 계획</h1>
+                    <p class="page-desc">출고 데이터 기반 수요 예측으로 생산 계획을 수립합니다</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <button onclick="openShipmentUploadModal()" class="btn btn-primary" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="17 8 12 3 7 8"/>
+                            <line x1="12" y1="3" x2="12" y2="15"/>
+                        </svg>
+                        출고일지 업로드
+                    </button>
+                </div>
+            </div>
+
+            <!-- 예측 콘텐츠 -->
+            <div id="forecastContent">
+
+                <!-- 예측 설정 -->
+                <div class="card" style="margin-bottom:16px;padding:16px 20px">
+                    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                        <span style="font-weight:600;color:var(--text-primary);font-size:14px;white-space:nowrap">분석 기간</span>
+                        <select id="forecastWeeks" onchange="loadForecast()"
+                            style="padding:8px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px;min-width:100px">
+                            <option value="2">2주</option>
+                            <option value="4" selected>4주</option>
+                            <option value="6">6주</option>
+                            <option value="8">8주</option>
+                            <option value="12">12주</option>
+                        </select>
+                        <span style="color:var(--text-muted);font-size:12px">가중이동평균 기반 예측</span>
+                        <span style="width:1px;height:20px;background:var(--border);margin:0 4px"></span>
+                        <button id="toggleWeeklyBtn" onclick="toggleWeeklyCols()" class="btn-secondary" style="font-size:12px;padding:6px 14px">주차별 보기</button>
+                        <span id="shipmentDataStatus"></span>
+                    </div>
+                </div>
+
+                <!-- 예측 요약 카드 -->
+                <div id="forecastSummary" style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap"></div>
+
+                <!-- 생두 소요량 -->
+                <div id="beanRequirementsSection" style="margin-bottom:20px;display:none">
+                    <div id="beanRequirementsContent"></div>
+                </div>
+
+                <!-- 예측 테이블 -->
+                <div class="card" style="overflow-x:auto;padding:16px 0">
+                    <table>
+                        <thead id="forecastThead">
+                            <tr>
+                                <th style="padding:10px 12px">블렌딩</th>
+                                <th style="padding:10px 12px">로스터</th>
+                                <th style="text-align:right;padding:10px 12px">가중평균</th>
+                                <th style="text-align:center;padding:10px 8px;width:60px">추세</th>
+                                <th style="text-align:right;padding:10px 12px">추천 생산량</th>
+                                <th style="text-align:right;padding:10px 12px;width:80px">배치 수</th>
+                            </tr>
+                        </thead>
+                        <tbody id="forecastTable"></tbody>
+                    </table>
+                </div>
             </div>
         </section>
 
@@ -998,12 +1077,20 @@
                                 <span style="color:var(--text-muted);font-size:13px">vs</span>
                                 <select id="mpDate2" onchange="loadPriceCompare()"
                                     style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px"></select>
+                                <select id="mpCompareSupplier" onchange="loadPriceCompare()"
+                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                                    <option value="">전체 생두사</option>
+                                </select>
                             </div>
                             <!-- 목록 뷰 날짜 필터 (목록 모드에서만 표시) -->
                             <div id="mpListDatePicker" style="display:flex;gap:8px;align-items:center">
                                 <select id="mpListDate" onchange="loadPriceList()"
                                     style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
                                     <option value="">전체 일자</option>
+                                </select>
+                                <select id="mpListSupplier" onchange="loadPriceList()"
+                                    style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
+                                    <option value="">전체 생두사</option>
                                 </select>
                             </div>
                         </div>
@@ -1027,6 +1114,49 @@
     <!-- 모달 영역 -->
     <div class="modal-overlay" id="modalOverlay" onclick="closeModal()"></div>
 
+    <!-- 출고일지 업로드 모달 -->
+    <div class="modal modal-lg" id="shipmentUploadModal">
+        <div class="modal-header">
+            <h3>출고일지 업로드</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <!-- 업로드 내역 -->
+        <div style="margin-bottom:16px">
+            <h4 style="font-size:14px;font-weight:600;color:var(--text-primary);margin:0 0 10px;display:flex;align-items:center;gap:6px">
+                업로드 이력
+                <span id="shipmentHistoryCount" style="font-size:12px;font-weight:400;color:var(--text-muted)"></span>
+            </h4>
+            <div style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:8px">
+                <table class="data-table" style="width:100%;margin:0" id="shipmentHistoryTable">
+                    <thead>
+                        <tr>
+                            <th style="padding:8px 12px;font-size:12px">파일명</th>
+                            <th style="padding:8px 12px;font-size:12px">업로드 일시</th>
+                            <th style="padding:8px 12px;font-size:12px;text-align:right">저장</th>
+                        </tr>
+                    </thead>
+                    <tbody id="shipmentHistoryBody"></tbody>
+                </table>
+            </div>
+            <div class="empty-state" id="shipmentHistoryEmpty" style="display:none;padding:24px;font-size:13px">업로드 이력이 없습니다</div>
+            <div class="pagination" id="shipmentHistoryPagination" style="margin-top:8px"></div>
+        </div>
+        <div style="margin-bottom:20px">
+            <div id="shipmentDropZone" style="border:2px dashed var(--border);border-radius:8px;padding:32px;text-align:center;cursor:pointer;transition:border-color 0.2s">
+                <div style="font-size:14px;color:var(--text-muted);margin-bottom:8px">엑셀 파일(.xlsx, .xls)을 드래그하거나 클릭하여 선택</div>
+                <div style="font-size:12px;color:var(--text-muted)">여러 파일 동시 선택 가능 | 필수 헤더: 공급처 상품명, 출고량, 주문일</div>
+            </div>
+            <input type="file" id="shipmentFileInput" accept=".xlsx,.xls" multiple style="display:none">
+        </div>
+        <div id="shipmentUploadResult" style="display:none;margin-bottom:16px"></div>
+        <div style="display:flex;gap:8px;justify-content:space-between;align-items:center">
+            <button class="btn" onclick="deleteAllShipmentData()" style="background:transparent;color:var(--error);border:1px solid var(--error);font-size:12px;padding:6px 12px">전체 삭제</button>
+            <div style="display:flex;gap:8px">
+                <button class="btn" style="background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border)" onclick="closeModal()">닫기</button>
+                <button class="btn" id="shipmentUploadBtn" onclick="executeShipmentUpload()" disabled style="background:var(--gold);color:var(--bg-base);font-weight:600;opacity:0.5;cursor:not-allowed">업로드</button>
+            </div>
+        </div>
+    </div>
     <!-- 시뮬레이션 모달 (modalOverlay 내부) -->
     <div class="modal" id="simModal" style="max-width:1060px">
         <div class="modal-header">
@@ -1136,13 +1266,17 @@
     </div>
 
     <!-- 원가 이력 모달 -->
-    <div class="modal" id="costHistoryModal" style="max-width:620px">
+    <div class="modal" id="costHistoryModal" style="max-width:800px">
         <div class="modal-header">
             <h3>원가 변동 이력</h3>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
         <div style="padding:0 20px 8px">
             <span id="costHistoryBlendName" style="font-size:18px;font-weight:700;color:var(--primary)"></span>
+        </div>
+        <!-- 현재 배합 정보 -->
+        <div id="costHistBeans" style="padding:0 20px 12px;display:none">
+            <div style="display:flex;flex-wrap:wrap;gap:6px" id="costHistBeanTags"></div>
         </div>
         <!-- 선차트 -->
         <div id="costChartWrap" style="padding:0 20px 16px;display:none">
@@ -1511,7 +1645,7 @@
     <div class="toast-container" id="toastContainer">
     </div>
 
-    <script src="/static/core.js?v=5"></script>
+    <script src="/static/core.js?v=6"></script>
     <script src="/static/dashboard.js?v=5"></script>
     <script src="/static/green-beans.js?v=5"></script>
     <script src="/static/roasters.js?v=5"></script>
@@ -1520,6 +1654,7 @@
     <script src="/static/simulation.js?v=5"></script>
     <script src="/static/inventory.js?v=5"></script>
     <script src="/static/journal.js?v=5"></script>
+    <script src="/static/forecast.js?v=10"></script>
     <script src="/static/analysis.js?v=5"></script>
     <script src="/static/settings.js?v=5"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>

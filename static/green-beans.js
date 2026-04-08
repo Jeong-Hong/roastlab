@@ -149,6 +149,8 @@ async function loadGreenBeans() {
                 </td>
             </tr>
         `).join('');
+        // Re-apply active filters after re-rendering
+        filterGreenBeans();
     } catch (e) { }
 }
 
@@ -250,10 +252,25 @@ async function toggleBeanActive(id, currentActive) {
 
             // 대체 생두 드롭다운 (같은 이름의 활성 생두 + 전체 활성 생두)
             const beans = await api('/api/green-beans/');
+
+            // Fetch cumulative stock totals for accurate badge display
+            let stockMap = {};
+            try {
+                const totals = await api('/api/stock/stock-totals');
+                Object.entries(totals).forEach(([id, qty]) => {
+                    stockMap[parseInt(id)] = qty;
+                });
+            } catch (_) {}
+
             window._replaceableBeans = beans
                 .filter(b => b.id !== id)
+                .map(b => ({ ...b, _stock: stockMap[b.id] ?? 0 }))
                 .sort((a, b) => {
                     if (a.is_active !== b.is_active) return a.is_active ? -1 : 1;
+                    // Stock beans first
+                    const aHas = a._stock > 0 ? 0 : 1;
+                    const bHas = b._stock > 0 ? 0 : 1;
+                    if (aHas !== bHas) return aHas - bHas;
                     const sA = (a.supplier_names || [])[0] || '';
                     const sB = (b.supplier_names || [])[0] || '';
                     if (sA !== sB) return sA.localeCompare(sB);
@@ -289,11 +306,15 @@ function filterBeanReplaceList() {
         ? matched.map(b => {
             const suppliers = b.supplier_names ? b.supplier_names.join(', ') : '';
             const inactive = b.is_active ? '' : '<span style="color:var(--warning);font-size:11px;margin-left:4px">[비활성]</span>';
+            const stock = b._stock || 0;
+            const stockBadge = stock > 0
+                ? `<span style="font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(102,187,106,0.15);color:var(--success);margin-left:6px">${stock.toFixed(1)}kg</span>`
+                : '<span style="font-size:10px;padding:1px 6px;border-radius:8px;background:rgba(239,83,80,0.15);color:var(--error);margin-left:6px">⚠ 재고없음</span>';
             const selected = document.getElementById('beanReplaceSelect').value == b.id ? 'background:var(--gold-bg);' : '';
             return `<div onclick="selectReplaceBean(${b.id}, '${b.name.replace(/'/g, "\\'")} (${suppliers.replace(/'/g, "\\'")})')"
                 style="padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--border-light);${selected}"
                 onmouseenter="this.style.background='var(--bg-hover)'" onmouseleave="this.style.background='${selected ? 'var(--gold-bg)' : ''}'">
-                <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${b.name}${inactive}</div>
+                <div style="font-size:13px;font-weight:500;color:var(--text-primary)">${b.name}${inactive}${stockBadge}</div>
                 <div style="font-size:11px;color:var(--text-muted)">${suppliers}</div>
             </div>`;
         }).join('')
@@ -327,7 +348,9 @@ async function confirmBeanReplace() {
         showToast(`블렌딩 ${result.replaced_count}건 교체 후 비활성화 완료`);
         greenBeansList = []; // 캐시 초기화
         loadGreenBeans();
-    } catch (e) { }
+    } catch (e) {
+        // api() already shows toast with error detail
+    }
 }
 
 // 빠른 입고 등록 (생두 관리 탭에서)

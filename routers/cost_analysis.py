@@ -217,7 +217,7 @@ def get_cost_analysis(db: Session = Depends(get_db)):
 
 @router.get("/history/{recipe_id}", summary="레시피 원가 변동 이력 조회")
 def get_cost_history(recipe_id: int, db: Session = Depends(get_db)):
-    """특정 레시피의 원가 변동 이력 조회"""
+    """특정 레시피의 원가 변동 이력 조회 (배합 생두+생두사 정보 포함)"""
     history = (
         db.query(CostHistory)
         .filter(CostHistory.recipe_id == recipe_id)
@@ -225,15 +225,43 @@ def get_cost_history(recipe_id: int, db: Session = Depends(get_db)):
         .limit(50)
         .all()
     )
-    return [
-        {
-            "id": h.id,
-            "cost_per_kg": h.cost_per_kg,
-            "reason": h.reason,
-            "created_at": h.created_at.isoformat(),
-        }
-        for h in history
-    ]
+
+    # Current recipe composition (bean + supplier info)
+    recipe = (
+        db.query(BlendRecipe)
+        .filter(BlendRecipe.id == recipe_id)
+        .options(
+            joinedload(BlendRecipe.items)
+            .joinedload(RecipeItem.green_bean)
+            .joinedload(GreenBean.suppliers),
+        )
+        .first()
+    )
+    beans_info = []
+    if recipe:
+        for item in recipe.items:
+            bean = item.green_bean
+            if not bean:
+                continue
+            supplier_names = [s.name for s in bean.suppliers] if bean.suppliers else []
+            beans_info.append({
+                "bean_name": bean.name,
+                "supplier_names": supplier_names,
+                "ratio_pct": item.ratio_pct,
+            })
+
+    return {
+        "history": [
+            {
+                "id": h.id,
+                "cost_per_kg": h.cost_per_kg,
+                "reason": h.reason,
+                "created_at": h.created_at.isoformat(),
+            }
+            for h in history
+        ],
+        "beans": beans_info,
+    }
 
 
 @router.get("/export", summary="원가 분석 엑셀 다운로드")

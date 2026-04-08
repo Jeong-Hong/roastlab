@@ -14,7 +14,7 @@ async function getSavedMenuOrder() {
 // Group mapping: each tab belongs to a group
 const TAB_GROUP_MAP = {
     'dashboard': '메인',
-    'production': '생산', 'journal': '생산',
+    'production': '생산', 'journal': '생산', 'forecast': '생산',
     'green-beans': '관리', 'recipes': '관리', 'suppliers': '관리',
     'roasters': '관리', 'stock': '관리', 'inventory': '관리',
     'cost': '분석', 'market-price': '분석', 'consumption': '분석', 'closing': '분석',
@@ -232,10 +232,21 @@ async function loadPriceList() {
         if (selectedDate) url += `?survey_date=${selectedDate}`;
         const logs = await api(url);
 
+        // Populate supplier dropdown
+        const supplierSel = document.getElementById('mpListSupplier');
+        const curSupplier = supplierSel.value;
+        const suppliers = [...new Set((logs || []).map(l => l.supplier_name))].sort((a, b) => a.localeCompare(b, 'ko'));
+        supplierSel.innerHTML = '<option value="">전체 생두사</option>' +
+            suppliers.map(s => `<option value="${s}" ${s === curSupplier ? 'selected' : ''}>${s}</option>`).join('');
+
+        // Apply supplier filter
+        const selectedSupplier = supplierSel.value;
+        const filteredLogs = selectedSupplier ? (logs || []).filter(l => l.supplier_name === selectedSupplier) : (logs || []);
+
         const container = document.getElementById('mpListCards');
         const empty = document.getElementById('mpListEmpty');
 
-        if (!logs || logs.length === 0) {
+        if (!filteredLogs || filteredLogs.length === 0) {
             container.innerHTML = '';
             empty.style.display = 'block';
             return;
@@ -244,7 +255,7 @@ async function loadPriceList() {
 
         // 일자별 그룹핑
         const grouped = {};
-        logs.forEach(l => {
+        filteredLogs.forEach(l => {
             const d = l.survey_date;
             if (!grouped[d]) grouped[d] = [];
             grouped[d].push(l);
@@ -386,7 +397,18 @@ async function loadPriceCompare() {
         const empty = document.getElementById('mpCompareEmpty');
         const items = data.items || [];
 
-        if (items.length === 0) {
+        // Populate supplier dropdown
+        const supplierSel = document.getElementById('mpCompareSupplier');
+        const curSupplier = supplierSel.value;
+        const suppliers = [...new Set(items.map(it => it.supplier_name))].sort((a, b) => a.localeCompare(b, 'ko'));
+        supplierSel.innerHTML = '<option value="">전체 생두사</option>' +
+            suppliers.map(s => `<option value="${s}" ${s === curSupplier ? 'selected' : ''}>${s}</option>`).join('');
+
+        // Apply supplier filter
+        const selectedSupplier = supplierSel.value;
+        const filteredItems = selectedSupplier ? items.filter(it => it.supplier_name === selectedSupplier) : items;
+
+        if (filteredItems.length === 0) {
             container.innerHTML = '';
             empty.style.display = 'block';
             return;
@@ -395,7 +417,7 @@ async function loadPriceCompare() {
 
         // 생두별 그룹핑
         const groups = {};
-        items.forEach(it => {
+        filteredItems.forEach(it => {
             if (!groups[it.green_bean_name]) groups[it.green_bean_name] = [];
             groups[it.green_bean_name].push(it);
         });

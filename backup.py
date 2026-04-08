@@ -12,13 +12,15 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+from config import settings as app_settings
+
 logger = logging.getLogger("roastlab.backup")
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "roastlab.db")
-BACKUP_DIR = os.path.join(os.path.dirname(__file__), "backups")
-MAX_BACKUPS = 7
-BACKUP_HOUR = 3   # 매일 백업 시각 (24시간 기준, 기본 새벽 3시)
-BACKUP_MINUTE = 0
+BACKUP_DIR = os.path.join(os.path.dirname(__file__), app_settings.BACKUP_DIR)
+MAX_BACKUPS = app_settings.MAX_BACKUPS
+BACKUP_HOUR = app_settings.BACKUP_HOUR
+BACKUP_MINUTE = app_settings.BACKUP_MINUTE
 
 
 def create_backup() -> str | None:

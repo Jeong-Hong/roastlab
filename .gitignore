@@ -36,6 +36,7 @@ logs/
 backups/
 
 # Temp/debug files
+tmp/
 api_result.txt
 *.json
 !package.json

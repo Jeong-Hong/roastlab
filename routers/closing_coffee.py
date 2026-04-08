@@ -19,6 +19,7 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
     """
     당월 원두 기재고 계산 (블렌딩별 세부 포함)
     기재고 = 전월이월(실생산재고) + 당월생산량
+    전월 확정 결산이 없으면 수동 전월이월 값을 사용
     """
     prev_month = month - 1
     prev_year = year
@@ -32,7 +33,17 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
         MonthlyClosingCoffee.is_confirmed == True,
     ).first()
 
-    prev_carryover = prev_closing.actual_stock if prev_closing else 0
+    has_prev_closing = prev_closing is not None
+
+    if has_prev_closing:
+        prev_carryover = prev_closing.actual_stock or 0
+    else:
+        # No confirmed prev closing: check manual_prev_carryover on current month record
+        current_record = db.query(MonthlyClosingCoffee).filter(
+            MonthlyClosingCoffee.year == year,
+            MonthlyClosingCoffee.month == month,
+        ).first()
+        prev_carryover = (current_record.manual_prev_carryover or 0) if current_record else 0
 
     from sqlalchemy.orm import joinedload as jl
     logs = db.query(ProductionLog).options(
@@ -73,6 +84,7 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
         "month_production": round(month_production, 2),
         "total": system_stock,
         "details": detail_list,
+        "has_prev_closing": has_prev_closing,
     }
 
 
@@ -90,6 +102,8 @@ def get_coffee_closing_preview(
         MonthlyClosingCoffee.month == month,
     ).first()
 
+    manual_prev = existing.manual_prev_carryover if existing else None
+
     if existing:
         return {
             "id": existing.id,
@@ -101,6 +115,8 @@ def get_coffee_closing_preview(
             "variance": round(calc["total"] - (existing.actual_stock or 0), 2) if existing.actual_stock is not None else 0,
             "is_confirmed": existing.is_confirmed,
             "details": calc["details"],
+            "has_prev_closing": calc["has_prev_closing"],
+            "manual_prev_carryover": manual_prev,
         }
     return {
         "id": 0,
@@ -112,6 +128,8 @@ def get_coffee_closing_preview(
         "variance": 0,
         "is_confirmed": False,
         "details": calc["details"],
+        "has_prev_closing": calc["has_prev_closing"],
+        "manual_prev_carryover": manual_prev,
     }
 
 
@@ -201,6 +219,33 @@ def unconfirm_coffee_closing(
     ))
     db.commit()
     return {"message": f"{year}년 {month}월 원두 결산이 취소되었습니다."}
+
+
+@router.put("/coffee/manual-carryover", summary="원두 수동 전월이월 입력")
+def update_manual_prev_carryover(
+    year: int,
+    month: int,
+    manual_prev_carryover: float,
+    db: Session = Depends(get_db),
+):
+    """전월 확정 결산이 없을 때 수동으로 전월이월 값을 설정"""
+    existing = db.query(MonthlyClosingCoffee).filter(
+        MonthlyClosingCoffee.year == year,
+        MonthlyClosingCoffee.month == month,
+    ).first()
+
+    if existing:
+        if existing.is_confirmed:
+            raise HTTPException(status_code=400, detail="이미 확정된 결산은 수동 이월을 변경할 수 없습니다.")
+        existing.manual_prev_carryover = manual_prev_carryover
+    else:
+        db.add(MonthlyClosingCoffee(
+            year=year, month=month,
+            manual_prev_carryover=manual_prev_carryover,
+        ))
+
+    db.commit()
+    return get_coffee_closing_preview(year, month, db)
 
 
 # ============================================

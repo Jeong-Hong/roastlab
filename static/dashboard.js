@@ -116,7 +116,7 @@ async function loadDashboard() {
                         </div>
                         <div style="text-align:right;min-width:70px;flex-shrink:0;margin-left:8px">
                             <div style="font-size:${a.status === 'no_data' ? '12' : '15'}px;font-weight:${a.status === 'no_data' ? '500' : '700'};color:${statusColor[a.status]}">${a.status === 'no_data' ? '데이터 수집 중' : (a.days_remaining != null ? a.days_remaining + '영업일' : '-')}</div>
-                            ${a.depletion_date ? `<div style="font-size:13px;font-weight:500;color:${statusColor[a.status]}">${(() => { const p = a.depletion_date.split('-'); return parseInt(p[1]) + '/' + parseInt(p[2]) + ' 소진'; })()}</div>` : ''}
+                            ${a.depletion_date ? `<div style="font-size:13px;font-weight:500;color:${statusColor[a.status]}">${(() => { const p = a.depletion_date.split('-'); const dayNames = ['일','월','화','수','목','금','토']; const dow = dayNames[new Date(a.depletion_date).getDay()]; return parseInt(p[1]) + '/' + parseInt(p[2]) + '(' + dow + ') 소진'; })()}</div>` : ''}
                         </div>
                     </div>
                 `).join('')}
@@ -219,7 +219,8 @@ function renderWeekdayPattern(pattern) {
         1
     );
     const todayWeekday = new Date().getDay();
-    const todayIdx = todayWeekday === 0 ? 6 : todayWeekday - 1;
+    // Mon-Fri only (0-4), weekend returns -1 (no highlight)
+    const todayIdx = (todayWeekday >= 1 && todayWeekday <= 5) ? todayWeekday - 1 : -1;
 
     el.innerHTML = `
         <div class="weekday-chart">
@@ -323,14 +324,18 @@ function renderRecipeTrend(trend) {
 }
 
 // ─── 전체 활동 이력 모달 ───
+let _activityCurrentPage = 1;
+let _activityCurrentType = 'all';
+
 async function openActivityModal() {
     document.getElementById('activityOverlay').classList.add('active');
     document.getElementById('activityModal').classList.add('active');
-    // 필터 초기화
     document.querySelectorAll('.activity-filter-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.filter === 'all');
     });
-    await loadActivityModal('all');
+    _activityCurrentPage = 1;
+    _activityCurrentType = 'all';
+    await loadActivityModal('all', 1);
 }
 
 function closeActivityModal() {
@@ -342,23 +347,32 @@ async function filterActivities(type) {
     document.querySelectorAll('.activity-filter-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.filter === type);
     });
-    await loadActivityModal(type);
+    _activityCurrentType = type;
+    _activityCurrentPage = 1;
+    await loadActivityModal(type, 1);
 }
 
-async function loadActivityModal(type) {
+async function goActivityPage(page) {
+    _activityCurrentPage = page;
+    await loadActivityModal(_activityCurrentType, page);
+}
+
+async function loadActivityModal(type, page = 1) {
     const el = document.getElementById('activityModalContent');
     el.innerHTML = '<div class="empty-state">불러오는 중...</div>';
 
     try {
-        const data = await api(`/api/dashboard/activities?type=${type}&limit=100`);
-        if (!data.length) {
+        const data = await api(`/api/dashboard/activities?type=${type}&page=${page}&per_page=30`);
+        const items = data.items || [];
+
+        if (!items.length) {
             el.innerHTML = '<div class="empty-state">활동 이력이 없습니다</div>';
             return;
         }
 
-        // 날짜별 그룹핑
+        // Group by date
         const grouped = {};
-        data.forEach(a => {
+        items.forEach(a => {
             const dateKey = a.date || a.time?.substring(0, 5) || '기타';
             if (!grouped[dateKey]) grouped[dateKey] = [];
             grouped[dateKey].push(a);
@@ -368,10 +382,10 @@ async function loadActivityModal(type) {
         const typeColor = { production: '#4ecdc4', stock_in: '#c8a96e' };
 
         let html = '';
-        for (const [dateKey, items] of Object.entries(grouped)) {
+        for (const [dateKey, dateItems] of Object.entries(grouped)) {
             html += `<div style="margin-bottom:16px">
                 <div style="font-size:12px;font-weight:600;color:var(--gold);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--border-light)">${dateKey}</div>`;
-            items.forEach(a => {
+            dateItems.forEach(a => {
                 html += `
                 <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-light)">
                     <span style="font-size:10px;color:${typeColor[a.type] || '#999'};flex-shrink:0">●</span>
@@ -382,6 +396,28 @@ async function loadActivityModal(type) {
             });
             html += '</div>';
         }
+
+        // Pagination controls
+        const totalPages = data.total_pages || 1;
+        const currentPage = data.page || 1;
+        const total = data.total || 0;
+
+        if (totalPages > 1) {
+            html += `<div style="display:flex;align-items:center;justify-content:center;gap:8px;padding:16px 0;border-top:1px solid var(--border)">
+                <button onclick="goActivityPage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}
+                    style="padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);cursor:${currentPage <= 1 ? 'not-allowed' : 'pointer'};opacity:${currentPage <= 1 ? '0.4' : '1'};font-size:13px">
+                    ← 이전
+                </button>
+                <span style="font-size:13px;color:var(--text-muted)">${currentPage} / ${totalPages} <span style="font-size:11px">(총 ${total}건)</span></span>
+                <button onclick="goActivityPage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}
+                    style="padding:6px 12px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);cursor:${currentPage >= totalPages ? 'not-allowed' : 'pointer'};opacity:${currentPage >= totalPages ? '0.4' : '1'};font-size:13px">
+                    다음 →
+                </button>
+            </div>`;
+        } else {
+            html += `<div style="text-align:center;padding:12px 0;font-size:12px;color:var(--text-muted)">총 ${total}건</div>`;
+        }
+
         el.innerHTML = html;
     } catch (e) { el.innerHTML = '<div class="empty-state">로드 실패</div>'; }
 }

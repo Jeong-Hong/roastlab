@@ -57,29 +57,86 @@ def _build_context(base_url: str) -> str:
     except Exception as e:
         logger.warning(f"Chat context - green beans fetch failed: {e}")
 
-    # 1-b) Green beans - inactive (waiting/discontinued) with stock-in info
+    # 1-b) Green beans - inactive (waiting/discontinued) with current stock info
     try:
         all_beans = _api_get(base_url, "/api/green-beans/")
         active_ids = {b.get("id") for b in (beans if 'beans' in dir() else [])}
         inactive = [b for b in all_beans if b.get("id") not in active_ids]
         if inactive:
-            lines = ["## 비활성(대기) 생두 목록"]
+            # Fetch cumulative stock totals (total_in - total_consumed) for all beans
+            stock_totals = {}
+            try:
+                stock_totals = _api_get(base_url, "/api/stock/stock-totals")
+            except Exception:
+                pass
+
+            lines = ["## 비활성(대기) 생두 목록 (이름 | 공급업체 | 단가 | 재고상태)"]
+            lines.append("※ 비활성 생두는 현재 블렌딩에 사용되지 않는 생두입니다.")
+
+            # Fetch replacement history from audit logs
+            replacement_history = {}
+            try:
+                audit_data = _api_get(base_url, "/api/audit-log/?entity_type=green_bean&limit=200")
+                audit_items = audit_data.get("items", []) if isinstance(audit_data, dict) else []
+                for log in audit_items:
+                    if log.get("action") == "replace_deactivate":
+                        entity_id = log.get("entity_id")
+                        detail = log.get("detail", "")
+                        if entity_id and detail:
+                            replacement_history[entity_id] = detail
+            except Exception:
+                pass
+
             for b in inactive:
                 price = b.get("price_per_kg", 0) or 0
-                # Fetch stock-in records for this bean
+                suppliers = ", ".join(b.get("supplier_names", [])) or "-"
                 stock_info = ""
-                try:
-                    stock_ins = _api_get(base_url, f"/api/stock/in?green_bean_id={b['id']}&limit=200")
-                    records = stock_ins.get("items", []) if isinstance(stock_ins, dict) else stock_ins
-                    if records:
-                        total_in = sum(r.get("quantity_kg", 0) for r in records)
-                        stock_info = f" | 입고량: {total_in:.1f}kg"
-                except Exception:
-                    pass
-                lines.append(f"- {b['name']} | ₩{price:,.0f}/kg (비활성){stock_info}")
+                bean_id_str = str(b["id"])
+                if bean_id_str in stock_totals:
+                    current_stock = stock_totals[bean_id_str]
+                    if current_stock <= 0:
+                        stock_info = f" | 재고 소진 (현재고: {current_stock}kg)"
+                    else:
+                        stock_info = f" | 현재고: {current_stock}kg"
+                # Add replacement history if available
+                history_info = ""
+                bean_id = b.get("id")
+                if bean_id in replacement_history:
+                    history_info = f" | 교체이력: {replacement_history[bean_id]}"
+                lines.append(f"- {b['name']} | {suppliers} | ₩{price:,.0f}/kg (비활성){stock_info}{history_info}")
             sections.append("\n".join(lines))
     except Exception as e:
         logger.warning(f"Chat context - inactive beans fetch failed: {e}")
+
+    # 1-c) Green bean change history from audit logs
+    try:
+        audit_data = _api_get(base_url, "/api/audit-log/?entity_type=green_bean&limit=200")
+        audit_items = audit_data.get("items", []) if isinstance(audit_data, dict) else []
+        important_actions = {"supplier_change", "replace_deactivate", "price_change", "create", "toggle_active"}
+        history_entries = [log for log in audit_items if log.get("action") in important_actions]
+        if history_entries:
+            action_kr = {
+                "supplier_change": "공급업체 변경",
+                "replace_deactivate": "생두 교체/비활성화",
+                "price_change": "단가 변경",
+                "create": "생두 등록",
+                "toggle_active": "활성/비활성 전환",
+            }
+            lines = ["## 생두 변경 이력 (최근)"]
+            for log in history_entries:
+                action = action_kr.get(log.get("action", ""), log.get("action", ""))
+                name = log.get("entity_name", "?")
+                detail = log.get("detail", "")
+                created = log.get("created_at", "")
+                if created:
+                    # Format datetime to readable date
+                    date_str = created[:10] if len(created) >= 10 else created
+                else:
+                    date_str = "-"
+                lines.append(f"- [{date_str}] {name} | {action} | {detail}")
+            sections.append("\n".join(lines))
+    except Exception as e:
+        logger.warning(f"Chat context - audit log fetch failed: {e}")
 
     # 2) Blend recipes with items and costs
     try:
@@ -234,6 +291,7 @@ SYSTEM_PROMPT = """당신은 '로스트랩' 커피 로스팅 관리 시스템의
 - 입고 이력이 데이터에 있다면 최근 입고 정보도 함께 알려주세요.
 - 불필요하게 일평균 소비량, 잔여 영업일 등을 나열하지 마세요.
 - 예시: "콜롬비아 후일라 수프리모는 현재 278kg 남아있으며, 소진 예상일은 3/16입니다. (⚠️위험)"
+- **비활성 생두**: "재고 소진"으로 표시된 비활성 생두는 이미 재고가 모두 소모된 상태입니다. 현재고가 0 이하인 경우 "재고 없음" 또는 "재고 소진 상태"로 답변하세요. 절대 입고량이나 총 사용량을 잔여 재고로 혼동하지 마세요.
 
 ## 비교 답변 형식
 - 두 개 이상 블렌딩/생두의 원가를 비교할 때는 각각의 가격과 함께 **차이값**도 반드시 계산해서 알려주세요.

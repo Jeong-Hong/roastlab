@@ -225,6 +225,31 @@ def replace_and_deactivate(
     if not replacement:
         raise HTTPException(status_code=404, detail="대체 생두를 찾을 수 없습니다")
 
+    # ── 대체 생두 재고 검증 (입고 미처리 시 교체 차단) ──
+    from models import StockIn
+    total_in = db.query(func.coalesce(func.sum(StockIn.quantity_kg), 0)).filter(
+        StockIn.green_bean_id == replacement_id
+    ).scalar()
+    total_out = db.query(func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)).filter(
+        DailyConsumption.green_bean_id == replacement_id
+    ).scalar()
+    current_stock = round(float(total_in) - float(total_out), 2)
+
+    if current_stock <= 0:
+        has_stock_history = db.query(StockIn.id).filter(
+            StockIn.green_bean_id == replacement_id
+        ).first() is not None
+        if not has_stock_history:
+            raise HTTPException(
+                status_code=400,
+                detail=f"'{replacement.name}'은(는) 입고 처리가 되지 않았습니다. 입고 처리를 먼저 진행해 주세요.",
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"'{replacement.name}'의 현재 재고가 {current_stock}kg으로 부족합니다. 입고 처리를 먼저 진행해 주세요.",
+            )
+
     # 대체 생두가 비활성이면 자동 활성화
     if not replacement.is_active:
         replacement.is_active = True
@@ -245,9 +270,12 @@ def replace_and_deactivate(
             )
             .all()
         )
+        # Use original bean's actual price to avoid name-based lookup
+        # returning the replacement bean's price for same-name beans
+        pre_price_override = {bean_id: bean.price_per_kg or 0}
         for recipe in affected_recipes:
-            pre_cost = _calc_recipe_cost(recipe, db)
-            # 이미 같은 원가가 기록되어 있으면 스킵
+            pre_cost = _calc_recipe_cost(recipe, db, price_override=pre_price_override)
+            # Record pre-replacement cost snapshot
             last = (
                 db.query(CostHistory)
                 .filter(CostHistory.recipe_id == recipe.id)
@@ -302,8 +330,26 @@ def replace_and_deactivate(
     _log(db, bean.id, bean.name, "replace_deactivate",
          f"{prefix}{bean.name} → {replacement.name} 교체 ({replaced_count}건) 후 비활성화{inherited_info}")
 
-    # 원가 이력 기록 (교체 후 새 원가)
-    record_cost_change(db, replacement_id, f"{bean.name} → {replacement.name} 교체")
+    # 원가 이력 기록 (교체 후 새 원가 — 새 생두의 실제 가격으로 계산)
+    if affected_recipe_ids:
+        db.flush()  # Ensure replacement is committed to items
+        post_price_override = {replacement_id: replacement.price_per_kg or 0}
+        for recipe in affected_recipes:
+            # Refresh recipe items to reflect replacement
+            db.refresh(recipe)
+            post_cost = _calc_recipe_cost(recipe, db, price_override=post_price_override)
+            last = (
+                db.query(CostHistory)
+                .filter(CostHistory.recipe_id == recipe.id)
+                .order_by(sa_desc(CostHistory.created_at))
+                .first()
+            )
+            if not last or last.cost_per_kg != post_cost:
+                db.add(CostHistory(
+                    recipe_id=recipe.id,
+                    cost_per_kg=post_cost,
+                    reason=f"{bean.name} → {replacement.name} 교체",
+                ))
 
     db.commit()
     return {"ok": True, "replaced_count": replaced_count, "inherited_daily_avg": replacement.inherited_daily_avg}

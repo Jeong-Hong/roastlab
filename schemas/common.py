@@ -1,0 +1,54 @@
+"""공통 스키마: 변경 이력, 시장단가, To-Do"""
+from datetime import date, datetime
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+# 변경 이력 (Audit Log)
+class AuditLogResponse(BaseModel):
+    id: int
+    entity_type: str
+    entity_id: Optional[int] = None
+    entity_name: str = ""
+    action: str
+    detail: str = ""
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# 시장단가 (GreenBeanPriceLog)
+class PriceLogCreate(BaseModel):
+    green_bean_name: str = Field(..., min_length=1, max_length=100, description="생두명")
+    supplier_name: str = Field(..., min_length=1, max_length=100, description="생두사명")
+    survey_date: date = Field(default_factory=date.today, description="조사일")
+    price_per_kg: float = Field(..., gt=0, description="조사 단가(원/kg)")
+    note: str = Field(default="", description="메모")
+
+class PriceLogResponse(BaseModel):
+    id: int
+    green_bean_name: str
+    supplier_name: str
+    survey_date: date
+    price_per_kg: float
+    note: str = ""
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+# To-Do
+class TodoCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=500, description="할 일 내용")
+
+class TodoUpdate(BaseModel):
+    content: Optional[str] = Field(None, min_length=1, max_length=500)
+    is_done: Optional[bool] = None
+
+class TodoResponse(BaseModel):
+    id: int
+    content: str
+    is_done: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

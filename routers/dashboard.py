@@ -46,59 +46,11 @@ from models import (
     ProductionLog, BlendRecipe, Roaster, StockIn, GreenBean,
     DailyConsumption, DailyShipment, Supplier
 )
+from stock_calc import calc_closing_aware_stock
 
 router = APIRouter()
 
-# ── 커피지수 / 환율 전광판 프록시 ──
-import httpx
-import time as _time
 from cache import cache_get, cache_set, cache_invalidate
-
-_TICKER_TTL = 600  # 10 min
-
-
-@router.get("/ticker", summary="커피 선물/환율 실시간 조회")
-async def get_ticker():
-    """커피 선물(KC=F) + USD/KRW 환율 프록시 (10분 캐시)"""
-    now = _time.time()
-    cached = cache_get("ticker")
-    if cached:
-        return cached
-
-    symbols = ["KC=F", "USDKRW=X"]
-    results = {}
-
-    async with httpx.AsyncClient(timeout=10, headers={
-        "User-Agent": "Mozilla/5.0"
-    }) as client:
-        for sym in symbols:
-            try:
-                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
-                resp = await client.get(url)
-                if resp.status_code == 200:
-                    chart = resp.json().get("chart", {}).get("result", [{}])[0]
-                    meta = chart.get("meta", {})
-                    price = meta.get("regularMarketPrice", 0)
-                    prev_close = meta.get("chartPreviousClose", 0)
-                    change = round(price - prev_close, 2) if prev_close else 0
-                    change_pct = round((change / prev_close) * 100, 2) if prev_close else 0
-                    results[sym] = {
-                        "price": price,
-                        "prev_close": prev_close,
-                        "change": change,
-                        "change_pct": change_pct,
-                        "currency": meta.get("currency", ""),
-                    }
-            except Exception:
-                results[sym] = None
-
-    data = {
-        "coffee": results.get("KC=F"),
-        "usdkrw": results.get("USDKRW=X"),
-        "updated_at": datetime.now().strftime("%H:%M"),
-    }
-    cache_set("ticker", data, ttl=_TICKER_TTL)
-    return data
 
 
 def _calc_production_for_range(db: Session, start: date, end: date):
@@ -138,16 +90,17 @@ def _calc_shipment_for_range(db: Session, start: date, end: date):
 @router.get("/activities", summary="최근 활동 내역 조회")
 def get_all_activities(
     type: str = "all",
-    limit: int = 100,
+    page: int = 1,
+    per_page: int = 30,
     db: Session = Depends(get_db),
 ):
-    """전체 활동 이력 (자세히 보기)"""
+    """전체 활동 이력 (페이지네이션)"""
     activities = []
 
     if type in ("all", "production"):
         prods = db.query(ProductionLog).options(
             joinedload(ProductionLog.recipe),
-        ).order_by(ProductionLog.created_at.desc()).limit(limit).all()
+        ).order_by(ProductionLog.created_at.desc()).all()
         for log in prods:
             recipe_name = log.recipe.name if log.recipe else "알 수 없음"
             activities.append({
@@ -160,7 +113,7 @@ def get_all_activities(
     if type in ("all", "stock_in"):
         stocks = db.query(StockIn).options(
             joinedload(StockIn.green_bean),
-        ).order_by(StockIn.created_at.desc()).limit(limit).all()
+        ).order_by(StockIn.created_at.desc()).all()
         for s in stocks:
             bean_name = s.green_bean.name if s.green_bean else "알 수 없음"
             activities.append({
@@ -171,7 +124,19 @@ def get_all_activities(
             })
 
     activities.sort(key=lambda x: x["time"], reverse=True)
-    return activities
+
+    total = len(activities)
+    start = (page - 1) * per_page
+    end = start + per_page
+    total_pages = (total + per_page - 1) // per_page if total > 0 else 1
+
+    return {
+        "items": activities[start:end],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": total_pages,
+    }
 
 
 @router.get("/", summary="대시보드 요약 정보")
@@ -310,7 +275,6 @@ def _fmt_time(dt):
 
 def _calc_stock_alerts(db: Session, today: date):
     """생두별 현재 재고, 영업일 기준 일평균 소비, 잔여 영업일 및 소진 예상일 계산"""
-    from models import MonthlyClosing
     beans = db.query(GreenBean).options(
         joinedload(GreenBean.supplier),
     ).filter(GreenBean.is_active == True).all()
@@ -322,51 +286,7 @@ def _calc_stock_alerts(db: Session, today: date):
 
     alerts = []
     for bean in beans:
-        # 가장 최근 확정 결산 찾기
-        latest_closing = db.query(MonthlyClosing).filter(
-            MonthlyClosing.green_bean_id == bean.id,
-            MonthlyClosing.is_confirmed == True,
-        ).order_by(MonthlyClosing.year.desc(), MonthlyClosing.month.desc()).first()
-
-        if latest_closing:
-            # 확정 결산 이후 시작일 계산
-            closing_year = latest_closing.year
-            closing_month = latest_closing.month
-            if closing_month == 12:
-                after_date = date(closing_year + 1, 1, 1)
-            else:
-                after_date = date(closing_year, closing_month + 1, 1)
-
-            base_stock = latest_closing.carryover or 0
-
-            # 확정 이후 입고
-            post_in = db.query(
-                func.coalesce(func.sum(StockIn.quantity_kg), 0)
-            ).filter(
-                StockIn.green_bean_id == bean.id,
-                StockIn.date >= after_date,
-            ).scalar()
-
-            # 확정 이후 소비
-            post_consumed = db.query(
-                func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-            ).join(ProductionLog).filter(
-                DailyConsumption.green_bean_id == bean.id,
-                ProductionLog.production_date >= after_date,
-            ).scalar()
-
-            current_stock = round(base_stock + post_in - post_consumed, 1)
-        else:
-            # 확정 결산 없음: 기존 방식 (전체 입고 - 전체 소비)
-            total_in = db.query(
-                func.coalesce(func.sum(StockIn.quantity_kg), 0)
-            ).filter(StockIn.green_bean_id == bean.id).scalar()
-
-            total_consumed = db.query(
-                func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-            ).filter(DailyConsumption.green_bean_id == bean.id).scalar()
-
-            current_stock = round(total_in - total_consumed, 1)
+        current_stock = round(calc_closing_aware_stock(db, bean.id), 1)
 
         recent_consumed = db.query(
             func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
@@ -494,9 +414,9 @@ def _calc_weekday_pattern(db: Session, today: date):
         weekday_ship_totals[wd] += s.quantity_kg
         weekday_ship_dates[wd].add(s.shipment_date)
 
-    day_names = ["월", "화", "수", "목", "금", "토", "일"]
+    day_names = ["월", "화", "수", "목", "금"]
     pattern = []
-    for i in range(7):
+    for i in range(5):
         total_prod = round(weekday_totals.get(i, 0), 1)
         total_ship = round(weekday_ship_totals.get(i, 0), 1)
         prod_days = len(weekday_dates.get(i, set()))

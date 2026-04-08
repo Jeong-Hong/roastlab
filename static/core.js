@@ -185,6 +185,7 @@ function switchTab(tabName) {
         'audit': loadAuditLog,
         'cost': loadCostAnalysis,
         'market-price': loadMarketPrice,
+        'forecast': loadForecastTab,
     };
     if (loaders[tabName]) loaders[tabName]();
 }

@@ -3,6 +3,24 @@
 // ============================================
 let greenBeansList = []; // 캐시
 
+// Distribute batch weight: round smaller items, largest absorbs remainder
+function distributeWeights(ratios, batchWeight) {
+  if (!batchWeight || ratios.length === 0) return ratios.map(() => 0);
+  const target = Math.round(batchWeight * 10) / 10;
+  const raw = ratios.map(r => batchWeight * r / 100);
+  // Find the largest item index
+  let maxIdx = 0;
+  for (let i = 1; i < raw.length; i++) {
+    if (raw[i] > raw[maxIdx]) maxIdx = i;
+  }
+  // Round all items except the largest
+  const result = raw.map((v, i) => i === maxIdx ? 0 : Math.round(v * 10) / 10);
+  // Largest item absorbs the rest
+  const othersSum = result.reduce((s, v) => s + v, 0);
+  result[maxIdx] = Math.round((target - othersSum) * 10) / 10;
+  return result;
+}
+
 async function loadGreenBeansList() {
     if (greenBeansList.length === 0) {
         try {
@@ -169,14 +187,19 @@ function renderRecipes(data) {
                 </div>
                 ${r.description ? `<div class="recipe-desc">${r.description}</div>` : ''}
                 <div class="recipe-items-area">
-                    ${(r.items || []).map(item => {
-            const kg = r.batch_weight_kg ? (r.batch_weight_kg * item.ratio_pct / 100).toFixed(1) : null;
+                    ${(() => {
+          const items = r.items || [];
+          const ratios = items.map(it => it.ratio_pct);
+          const kgs = r.batch_weight_kg ? distributeWeights(ratios, r.batch_weight_kg) : [];
+          return items.map((item, idx) => {
+            const kg = kgs.length > 0 ? kgs[idx] : null;
             return `
                         <div class="recipe-item-row">
                             <span>${item.green_bean_name || '생두 #' + item.green_bean_id}</span>
-                            <span class="recipe-item-ratio">${item.ratio_pct}%${kg ? ` <span style="color:var(--text-muted);font-size:11px">(${kg}kg)</span>` : ''}</span>
+                            <span class="recipe-item-ratio">${item.ratio_pct}%${kg !== null ? ` <span style="color:var(--text-muted);font-size:11px">(${kg.toFixed(1)}kg)</span>` : ''}</span>
                         </div>`;
-        }).join('')}
+          }).join('');
+        })()}
                 </div>
                 <div class="recipe-cost-area">
                     <div class="recipe-cost-grid">
@@ -290,13 +313,18 @@ function updateRatioTotal(containerId, totalId) {
             const roaster = simRoastersList.find(r => r.id == roasterId);
             batchWeight = roaster ? roaster.batch_weight_kg : 0;
         }
-        document.querySelectorAll(`#${containerId} .recipe-input-row`).forEach(row => {
-            const ratio = parseFloat(row.querySelector('.recipe-ratio-input').value) || 0;
-            const kgEl = row.querySelector('.recipe-kg-display');
+        const rows = document.querySelectorAll(`#${containerId} .recipe-input-row`);
+        const ratios = [];
+        const kgEls = [];
+        rows.forEach(row => {
+            ratios.push(parseFloat(row.querySelector('.recipe-ratio-input').value) || 0);
+            kgEls.push(row.querySelector('.recipe-kg-display'));
+        });
+        const kgs = batchWeight > 0 ? distributeWeights(ratios, batchWeight) : [];
+        kgEls.forEach((kgEl, idx) => {
             if (kgEl) {
-                if (batchWeight > 0 && ratio > 0) {
-                    const kg = (batchWeight * ratio / 100).toFixed(1);
-                    kgEl.textContent = `${kg}kg`;
+                if (kgs.length > 0 && ratios[idx] > 0) {
+                    kgEl.textContent = `${kgs[idx].toFixed(1)}kg`;
                     kgEl.style.color = 'var(--primary)';
                 } else {
                     kgEl.textContent = '';
@@ -451,20 +479,79 @@ async function openRecipeHistory(recipeId, recipeName) {
         content.innerHTML = items.map(log => {
             const d = new Date(log.created_at);
             const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-            const actionLabels = { create: '생성', update: '수정', delete: '삭제', activate: '활성화', deactivate: '비활성화', complete: '완료', reopen: '미완료 변경' };
+            const actionLabels = { create: '생성', update: '수정', delete: '삭제', activate: '활성화', deactivate: '비활성화', complete: '완료', reopen: '미완료 변경', toggle_active: '상태 변경' };
             const actionLabel = actionLabels[log.action] || log.action;
-            const actionColors = { create: 'var(--success)', update: 'var(--info)', delete: 'var(--error)', activate: 'var(--success)', deactivate: 'var(--warning)', complete: 'var(--success)', reopen: 'var(--warning)' };
+            const actionColors = { create: 'var(--success)', update: 'var(--info)', delete: 'var(--error)', activate: 'var(--success)', deactivate: 'var(--warning)', complete: 'var(--success)', reopen: 'var(--warning)', toggle_active: 'var(--warning)' };
             const actionColor = actionColors[log.action] || 'var(--text-muted)';
 
-            // detail 문자열을 줄바꿈으로 분리하여 개별 변경사항 표시
-            const details = (log.detail || '').split(/[,;]\s*/).filter(d => d.trim());
+            const detailStr = log.detail || '';
+            const parts = detailStr.split(/,\s*(?=(?:배합|이름|설명|로스터|상태|태그|배출량):)/);
+            let detailHtml = '';
+
+            for (const part of parts) {
+                const trimmed = part.trim();
+                if (!trimmed) continue;
+
+                // "배합: A, B → C, D" pattern
+                const blendMatch = trimmed.match(/^배합:\s*(.+?)\s*→\s*(.+)$/);
+                if (blendMatch) {
+                    const beforeItems = blendMatch[1].split(/,\s*(?=[^\)]*(?:\(|$))/).map(s => s.trim()).filter(Boolean);
+                    const afterItems = blendMatch[2].split(/,\s*(?=[^\)]*(?:\(|$))/).map(s => s.trim()).filter(Boolean);
+
+                    // Diff: find changed / added / removed
+                    const beforeSet = new Set(beforeItems);
+                    const afterSet = new Set(afterItems);
+
+                    detailHtml += `<div style="margin-top:8px">
+                        <div style="font-size:11px;font-weight:600;color:var(--text-muted);margin-bottom:6px">배합 변경</div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0;border-radius:8px;overflow:hidden;border:1px solid var(--border)">
+                            <div style="padding:6px 10px;font-size:10px;font-weight:600;color:var(--error);background:rgba(248,113,113,0.08);border-bottom:1px solid var(--border);border-right:1px solid var(--border)">BEFORE</div>
+                            <div style="padding:6px 10px;font-size:10px;font-weight:600;color:var(--success);background:rgba(102,187,106,0.08);border-bottom:1px solid var(--border)">AFTER</div>
+                            ${(() => {
+                                const maxLen = Math.max(beforeItems.length, afterItems.length);
+                                let rows = '';
+                                for (let i = 0; i < maxLen; i++) {
+                                    const b = beforeItems[i] || '';
+                                    const a = afterItems[i] || '';
+                                    const bChanged = b && !afterSet.has(b);
+                                    const aChanged = a && !beforeSet.has(a);
+                                    const borderBottom = i < maxLen - 1 ? 'border-bottom:1px solid var(--border);' : '';
+                                    rows += `<div style="padding:6px 10px;font-size:12px;border-right:1px solid var(--border);${borderBottom}${bChanged ? 'color:var(--error);background:rgba(248,113,113,0.05)' : 'color:var(--text-secondary)'}">${b ? (bChanged ? '− ' + b : b) : ''}</div>`;
+                                    rows += `<div style="padding:6px 10px;font-size:12px;${borderBottom}${aChanged ? 'color:var(--success);background:rgba(102,187,106,0.05)' : 'color:var(--text-secondary)'}">${a ? (aChanged ? '+ ' + a : a) : ''}</div>`;
+                                }
+                                return rows;
+                            })()}
+                        </div>
+                    </div>`;
+                    continue;
+                }
+
+                // Other "key: old → new" pattern
+                const kvMatch = trimmed.match(/^(.+?):\s*(.+?)\s*→\s*(.+)$/);
+                if (kvMatch) {
+                    detailHtml += `<div style="font-size:13px;color:var(--text-secondary);padding:4px 0 4px 12px;border-left:2px solid var(--border);margin-top:4px">
+                        <span style="color:var(--text-muted)">${kvMatch[1]}:</span>
+                        <span style="text-decoration:line-through;opacity:0.6">${kvMatch[2]}</span>
+                        <span style="margin:0 4px">→</span>
+                        <span style="font-weight:500">${kvMatch[3]}</span>
+                    </div>`;
+                    continue;
+                }
+
+                // Plain detail (create, delete, etc.)
+                detailHtml += `<div style="font-size:13px;color:var(--text-secondary);padding:4px 0 4px 12px;border-left:2px solid var(--border);margin-top:4px">${trimmed}</div>`;
+            }
+
+            if (!detailHtml) {
+                detailHtml = '<div style="font-size:13px;color:var(--text-muted);padding-left:12px">상세 내용 없음</div>';
+            }
 
             return `<div style="padding:12px 0;border-bottom:1px solid var(--border-light);">
                 <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
                     <span style="font-size:11px;padding:2px 8px;border-radius:10px;background:${actionColor}22;color:${actionColor};border:1px solid ${actionColor}33;font-weight:500">${actionLabel}</span>
                     <span style="font-size:11px;color:var(--text-muted);margin-left:auto">${dateStr}</span>
                 </div>
-                ${details.length > 0 ? details.map(d => `<div style="font-size:13px;color:var(--text-secondary);padding:2px 0 2px 12px;border-left:2px solid var(--border);margin-top:4px">${d.trim()}</div>`).join('') : '<div style="font-size:13px;color:var(--text-muted);padding-left:12px">상세 내용 없음</div>'}
+                ${detailHtml}
             </div>`;
         }).join('');
     } catch (e) {
@@ -998,15 +1085,15 @@ async function toggleRecipeConversion(recipeId) {
             _recipeConvRoasters = await api('/api/roasters/');
         }
 
-        // Build conversion roaster list: G60, P25, L12 from DB + Probatino
+        // Build conversion roaster list: G60, P25, L12 from DB + Probatino (display only)
         const convRoasters = [];
         const targetNames = ['g60', 'p25', 'l12'];
         for (const r of _recipeConvRoasters) {
             if (targetNames.some(t => r.name.toLowerCase().includes(t))) {
-                convRoasters.push({ name: r.name, batch_kg: r.batch_weight_kg });
+                convRoasters.push({ id: r.id, name: r.name, batch_kg: r.batch_weight_kg });
             }
         }
-        convRoasters.push({ name: 'Probatino', batch_kg: 1.2 });
+        convRoasters.push({ id: null, name: 'Probatino', batch_kg: 1.2 });
 
         let html = `
             <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:8px">
@@ -1017,9 +1104,15 @@ async function toggleRecipeConversion(recipeId) {
                             <tr style="border-bottom:2px solid var(--border)">
                                 <th style="text-align:left;padding:8px 6px;color:var(--text-muted);font-weight:500">생두</th>
                                 <th style="text-align:center;padding:8px 6px;color:var(--text-muted);font-weight:500">비율</th>
-                                ${convRoasters.map(r =>
-                                    `<th style="text-align:center;padding:8px 6px;color:var(--primary);font-weight:600">${r.name}<br><span style="font-size:10px;color:var(--text-muted);font-weight:400">${r.batch_kg >= 1 ? r.batch_kg + 'kg' : (r.batch_kg * 1000) + 'g'}</span></th>`
-                                ).join('')}
+                                ${convRoasters.map(r => {
+                                    const isSame = r.id === recipe.roaster_id;
+                                    const isClickable = r.id && !isSame;
+                                    const cursor = isClickable ? 'cursor:pointer;' : '';
+                                    const opacity = isSame ? 'opacity:0.5;' : '';
+                                    const hoverHint = isClickable ? `title="이 로스터로 '${recipe.name}' 복제"` : isSame ? 'title="현재 로스터"' : '';
+                                    const onClick = isClickable ? `onclick="cloneRecipeToRoaster(${recipeId}, ${r.id}, '${r.name.replace(/'/g, "\\'")}')"` : '';
+                                    return `<th style="text-align:center;padding:8px 6px;color:var(--primary);font-weight:600;${cursor}${opacity}" ${hoverHint} ${onClick}>${r.name}${isClickable ? ' <span style="font-size:9px;vertical-align:super">📋</span>' : ''}<br><span style="font-size:10px;color:var(--text-muted);font-weight:400">${r.batch_kg >= 1 ? r.batch_kg + 'kg' : (r.batch_kg * 1000) + 'g'}</span></th>`;
+                                }).join('')}
                             </tr>
                         </thead>
                         <tbody>`;
@@ -1062,3 +1155,35 @@ async function toggleRecipeConversion(recipeId) {
         showToast('변환 데이터 로드 실패', 'error');
     }
 }
+
+async function cloneRecipeToRoaster(sourceRecipeId, targetRoasterId, targetRoasterName) {
+    const recipe = _allRecipes.find(r => r.id === sourceRecipeId);
+    if (!recipe) { showToast('레시피를 찾을 수 없습니다', 'error'); return; }
+
+    // Check for duplicate name+roaster
+    const existing = _allRecipes.find(r =>
+        r.name === recipe.name && r.roaster_id === targetRoasterId
+    );
+    if (existing) {
+        showToast(`'${targetRoasterName}'에 이미 '${recipe.name}'이(가) 존재합니다`, 'error');
+        return;
+    }
+
+    if (!confirm(`'${recipe.name}'을(를) ${targetRoasterName}으로 복제하시겠습니까?`)) return;
+
+    try {
+        const body = {
+            name: recipe.name,
+            description: recipe.description || '',
+            roaster_id: targetRoasterId,
+            items: recipe.items.map(item => ({
+                green_bean_id: item.green_bean_id,
+                ratio_pct: item.ratio_pct,
+            })),
+        };
+        await api('/api/recipes/', { method: 'POST', body: JSON.stringify(body) });
+        showToast(`'${recipe.name}' → ${targetRoasterName} 복제 완료`);
+        loadRecipes();
+    } catch (e) { }
+}
+

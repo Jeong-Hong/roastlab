@@ -188,6 +188,7 @@ class MonthlyClosingCoffee(Base):
     actual_stock = Column(Float, nullable=True)          # 실생산재고 (수기 입력)
     variance = Column(Float, default=0)                  # 오차 = 기생산량 - 실생산재고
     is_confirmed = Column(Boolean, default=False)        # 결산 확정 여부
+    manual_prev_carryover = Column(Float, nullable=True)  # 수동 전월이월 (최초 설정용)
     created_at = Column(DateTime, default=datetime.now, server_default=func.now())
 
     __table_args__ = (
@@ -284,6 +285,50 @@ class DailyShipment(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class ShipmentNameMapping(Base):
+    """출고일지 엑셀 상품명 ↔ BlendRecipe 매핑"""
+    __tablename__ = "shipment_name_mappings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    excel_name = Column(String(200), nullable=False, unique=True)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False, index=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    recipe = relationship("BlendRecipe")
+
+
+class ShipmentDetail(Base):
+    """블렌딩별 일일 출고 상세"""
+    __tablename__ = "shipment_details"
+
+    id = Column(Integer, primary_key=True, index=True)
+    shipment_date = Column(Date, nullable=False, index=True)
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False, index=True)
+    quantity_kg = Column(Float, nullable=False, default=0)
+    excel_name = Column(String(200), default="")
+    created_at = Column(DateTime, server_default=func.now())
+
+    recipe = relationship("BlendRecipe")
+
+    __table_args__ = (
+        UniqueConstraint('shipment_date', 'recipe_id', name='uq_shipment_date_recipe'),
+    )
+
+
+class ShipmentUploadLog(Base):
+    """출고일지 업로드 파일 이력"""
+    __tablename__ = "shipment_upload_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    filename = Column(String(300), nullable=False)
+    total_rows = Column(Integer, default=0)
+    matched_rows = Column(Integer, default=0)
+    saved_rows = Column(Integer, default=0)
+    unmatched_rows = Column(Integer, default=0)
+    date_range = Column(String(50), default="")
+    uploaded_at = Column(DateTime, default=datetime.now, server_default=func.now())
+
+
 class TodoItem(Base):
     """대시보드 To-Do 항목"""
     __tablename__ = "todo_items"
@@ -302,3 +347,22 @@ class AppSettings(Base):
     key = Column(String(100), nullable=False, unique=True)
     value = Column(Text, default="")
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class ForecastSnapshot(Base):
+    """예측 스냅샷 (정확도 추적용)"""
+    __tablename__ = "forecast_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+    forecast_week_start = Column(Date, nullable=False)  # target week Monday
+    recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False)
+    predicted_kg = Column(Float, nullable=False)
+
+    recipe = relationship("BlendRecipe")
+
+    __table_args__ = (
+        UniqueConstraint('forecast_week_start', 'recipe_id',
+                         name='uq_forecast_snapshot_week_recipe'),
+    )
+

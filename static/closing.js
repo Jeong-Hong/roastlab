@@ -319,8 +319,23 @@ async function loadCoffeeClosing() {
     try {
         const data = await api(`/api/closing/coffee?year=${year}&month=${month}`);
 
-        // 전월이월
-        document.getElementById('coffeePrevCarryover').textContent = `${formatNumber(data.prev_carryover || 0)} kg`;
+        // 전월이월 - editable when no prev closing
+        const prevEl = document.getElementById('coffeePrevCarryover');
+        if (data.has_prev_closing === false && !data.is_confirmed) {
+            prevEl.innerHTML = `
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <input type="number" step="0.1" min="0"
+                        id="coffeeManualCarryoverInput"
+                        value="${data.manual_prev_carryover !== null && data.manual_prev_carryover !== undefined ? data.manual_prev_carryover : ''}"
+                        placeholder="수동 입력"
+                        style="width:100px;text-align:right;padding:4px 6px;background:var(--bg-input);border:1px solid var(--warning);border-radius:4px;color:var(--text-primary);font-size:13px"
+                        onchange="updateCoffeeManualCarryover(this.value)"
+                        onkeydown="if(event.key==='Enter'){event.preventDefault();updateCoffeeManualCarryover(this.value);}"> kg
+                    <span style="font-size:10px;color:var(--warning);font-weight:400">⚠ 전월 결산 없음 (수동 입력)</span>
+                </div>`;
+        } else {
+            prevEl.textContent = `${formatNumber(data.prev_carryover || 0)} kg`;
+        }
 
         // 기재고(원두) = 전월이월 + 당월생산
         const sysProd = document.getElementById('coffeeSystemProd');
@@ -408,6 +423,23 @@ async function updateCoffeeActualStock(val) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ year, month, actual_stock: numVal }),
         });
+        await loadCoffeeClosing();
+    } catch (e) { }
+}
+
+async function updateCoffeeManualCarryover(val) {
+    const monthInput = document.getElementById('closingMonth');
+    const [year, month] = monthInput.value.split('-').map(Number);
+    const numVal = parseFloat(val);
+    if (isNaN(numVal) || numVal < 0) {
+        showToast('유효한 숫자를 입력하세요', 'error');
+        return;
+    }
+    try {
+        await api(`/api/closing/coffee/manual-carryover?year=${year}&month=${month}&manual_prev_carryover=${numVal}`, {
+            method: 'PUT',
+        });
+        showToast(`전월이월 ${numVal}kg 설정 완료`);
         await loadCoffeeClosing();
     } catch (e) { }
 }

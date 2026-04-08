@@ -18,6 +18,7 @@ from schemas import (
     InventoryItem, InventorySummary
 )
 from utils import check_closing_lock, audit_log
+from stock_calc import calc_monthly_stock
 
 router = APIRouter()
 
@@ -199,6 +200,95 @@ def delete_stock_in(stock_in_id: int, db: Session = Depends(get_db)):
 
 
 # ──────────────────────────────────────────────
+# 전체 누적 재고 (결산 반영)
+# ──────────────────────────────────────────────
+@router.get("/stock-totals", summary="전체 누적 재고 조회")
+def get_stock_totals(db: Session = Depends(get_db)):
+    """NOTE: 성능 최적화를 위해 배치 GROUP BY 쿼리 사용.
+    개별 생두 재고 로직은 stock_calc.calc_closing_aware_stock과 동일.
+    All green beans' cumulative stock (closing-aware).
+    If a confirmed closing exists: carryover + post-closing stock_in - post-closing consumption.
+    Otherwise: total stock_in - total consumption.
+    Used by the replacement modal's stock badge display.
+    """
+    # Collect all green bean IDs that have any stock activity
+    in_totals = (
+        db.query(
+            StockIn.green_bean_id,
+            func.coalesce(func.sum(StockIn.quantity_kg), 0).label("total_in"),
+        )
+        .group_by(StockIn.green_bean_id)
+        .all()
+    )
+    out_totals = (
+        db.query(
+            DailyConsumption.green_bean_id,
+            func.coalesce(func.sum(DailyConsumption.quantity_kg), 0).label("total_out"),
+        )
+        .group_by(DailyConsumption.green_bean_id)
+        .all()
+    )
+    in_map = {row.green_bean_id: float(row.total_in) for row in in_totals}
+    out_map = {row.green_bean_id: float(row.total_out) for row in out_totals}
+
+    # Also include beans that only have closing records (no stock_in/consumption)
+    closing_beans = (
+        db.query(MonthlyClosing.green_bean_id)
+        .filter(MonthlyClosing.is_confirmed == True, MonthlyClosing.carryover > 0)
+        .distinct()
+        .all()
+    )
+
+    all_ids = set(in_map.keys()) | set(out_map.keys()) | {r[0] for r in closing_beans}
+
+    # Get latest confirmed closing for each bean
+    latest_closings = {}
+    closings = (
+        db.query(MonthlyClosing)
+        .filter(MonthlyClosing.is_confirmed == True)
+        .order_by(MonthlyClosing.year.desc(), MonthlyClosing.month.desc())
+        .all()
+    )
+    for c in closings:
+        if c.green_bean_id not in latest_closings:
+            latest_closings[c.green_bean_id] = c
+
+    result = {}
+    for gid in all_ids:
+        closing = latest_closings.get(gid)
+        if closing:
+            # Calculate next month start date from closing period
+            cy, cm = closing.year, closing.month
+            if cm == 12:
+                next_start = date(cy + 1, 1, 1)
+            else:
+                next_start = date(cy, cm + 1, 1)
+
+            # Post-closing stock in
+            post_in = db.query(
+                func.coalesce(func.sum(StockIn.quantity_kg), 0)
+            ).filter(
+                StockIn.green_bean_id == gid,
+                StockIn.date >= next_start,
+            ).scalar()
+
+            # Post-closing consumption
+            post_out = db.query(
+                func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
+            ).join(ProductionLog).filter(
+                DailyConsumption.green_bean_id == gid,
+                ProductionLog.production_date >= next_start,
+            ).scalar()
+
+            result[str(gid)] = round(closing.carryover + float(post_in) - float(post_out), 2)
+        else:
+            # No confirmed closing: simple cumulative calculation
+            result[str(gid)] = round(in_map.get(gid, 0) - out_map.get(gid, 0), 2)
+
+    return result
+
+
+# ──────────────────────────────────────────────
 # 재고 현황
 # ──────────────────────────────────────────────
 @router.get("/inventory", response_model=InventorySummary, summary="재고 현황 조회")
@@ -229,57 +319,11 @@ def get_inventory(
     total_consumption = 0
 
     for bean in beans:
-        # 전월이월: 전월 결산 확정값이 있으면 사용, 없으면 전체 누적 계산
-        prev_month = month - 1
-        prev_year = year
-        if prev_month == 0:
-            prev_month = 12
-            prev_year = year - 1
-
-        closing = db.query(MonthlyClosing).filter(
-            MonthlyClosing.green_bean_id == bean.id,
-            MonthlyClosing.year == prev_year,
-            MonthlyClosing.month == prev_month,
-            MonthlyClosing.is_confirmed == True,
-        ).first()
-
-        if closing:
-            prev_carryover = closing.carryover
-        else:
-            # 결산 미완료: 해당 월 이전 전체 입고 - 전체 소비
-            prev_end_date = date(year, month, 1)
-
-            total_in_before = db.query(func.coalesce(func.sum(StockIn.quantity_kg), 0)).filter(
-                StockIn.green_bean_id == bean.id,
-                StockIn.date < prev_end_date,
-            ).scalar()
-
-            total_consumption_before = db.query(
-                func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-            ).join(ProductionLog).filter(
-                DailyConsumption.green_bean_id == bean.id,
-                ProductionLog.production_date < prev_end_date,
-            ).scalar()
-
-            prev_carryover = total_in_before - total_consumption_before
-
-        # 당월 입고
-        month_in = db.query(func.coalesce(func.sum(StockIn.quantity_kg), 0)).filter(
-            StockIn.green_bean_id == bean.id,
-            extract("year", StockIn.date) == year,
-            extract("month", StockIn.date) == month,
-        ).scalar()
-
-        # 당월 소비
-        month_cons = db.query(
-            func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-        ).join(ProductionLog).filter(
-            DailyConsumption.green_bean_id == bean.id,
-            extract("year", ProductionLog.production_date) == year,
-            extract("month", ProductionLog.production_date) == month,
-        ).scalar()
-
-        current = prev_carryover + month_in - month_cons
+        raw = calc_monthly_stock(db, bean.id, year, month)
+        prev_carryover = raw["prev_carryover"]
+        month_in_val = raw["month_in"]
+        month_cons_val = raw["month_cons"]
+        current = raw["system_stock"]
 
         items.append(InventoryItem(
             green_bean_id=bean.id,
@@ -287,14 +331,14 @@ def get_inventory(
             supplier_name=bean.supplier.name if bean.supplier else "",
             price_per_kg=bean.price_per_kg or 0,
             previous_carryover=round(prev_carryover, 2),
-            month_stock_in=round(month_in, 2),
-            month_consumption=round(month_cons, 2),
+            month_stock_in=round(month_in_val, 2),
+            month_consumption=round(month_cons_val, 2),
             current_stock=round(current, 2),
         ))
 
         total_stock += current
-        total_in += month_in
-        total_consumption += month_cons
+        total_in += month_in_val
+        total_consumption += month_cons_val
 
     return InventorySummary(
         total_stock_kg=round(total_stock, 2),

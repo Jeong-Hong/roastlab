@@ -184,14 +184,33 @@ async function openCostHistory(recipeId, blendName) {
     const empty = document.getElementById('costHistoryEmpty');
     const chartWrap = document.getElementById('costChartWrap');
     const pagination = document.getElementById('costHistoryPagination');
+    const beansWrap = document.getElementById('costHistBeans');
+    const beanTags = document.getElementById('costHistBeanTags');
     tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:20px">로딩 중...</td></tr>';
     empty.style.display = 'none';
     chartWrap.style.display = 'none';
     pagination.style.display = 'none';
+    beansWrap.style.display = 'none';
     openModal('costHistoryModal');
 
     try {
-        const data = await api(`/api/cost-analysis/history/${recipeId}`);
+        const resp = await api(`/api/cost-analysis/history/${recipeId}`);
+        const data = resp.history || [];
+        const beans = resp.beans || [];
+
+        // Render bean composition tags
+        if (beans.length > 0) {
+            beansWrap.style.display = 'block';
+            beanTags.innerHTML = beans.map(b => {
+                const suppliers = (b.supplier_names || []).join(', ');
+                return `<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:16px;font-size:12px;background:var(--bg-elevated);border:1px solid var(--border)">
+                    <span style="color:var(--text-secondary)">${suppliers}</span>
+                    <span style="color:var(--text-primary);font-weight:500">${b.bean_name}</span>
+                    <span style="color:var(--text-muted)">${b.ratio_pct}%</span>
+                </span>`;
+            }).join('');
+        }
+
         if (!data || data.length === 0) {
             tbody.innerHTML = '';
             empty.style.display = 'block';

@@ -27,7 +27,7 @@ from models import (
     Supplier, GreenBean, GreenBeanSupplier, Roaster, BlendRecipe, RecipeItem,
     ProductionLog, StockIn, DailyConsumption, MonthlyClosing,
     Simulation, SimulationItem, AuditLog, CostHistory, GreenBeanPriceLog,
-    TodoItem, AppSettings
+    TodoItem, AppSettings, ShipmentNameMapping, ShipmentDetail
 )
 Base.metadata.create_all(bind=engine)
 
@@ -57,10 +57,10 @@ _ensure_columns()
 # 라우터 임포트
 from routers import (
     suppliers, green_beans, roasters, recipes,
-    production, stock, closing, closing_coffee, closing_excel,
-    simulation, dashboard, audit_log,
+    forecast, shipment, production, stock, closing, closing_coffee, closing_excel,
+    simulation, dashboard, ticker, audit_log,
     consumption_analysis, cost_analysis, journal, market_price, todos, settings,
-    chat
+    chat, shipment_upload
 )
 
 logger = logging.getLogger("roastlab")
@@ -169,6 +169,8 @@ app.include_router(suppliers.router, prefix="/api/suppliers", tags=["생두사"]
 app.include_router(green_beans.router, prefix="/api/green-beans", tags=["생두"])
 app.include_router(roasters.router, prefix="/api/roasters", tags=["로스터"])
 app.include_router(recipes.router, prefix="/api/recipes", tags=["레시피"])
+app.include_router(forecast.router, prefix="/api/production", tags=["생산예측"])
+app.include_router(shipment.router, prefix="/api/production", tags=["출고"])
 app.include_router(production.router, prefix="/api/production", tags=["생산"])
 app.include_router(stock.router, prefix="/api/stock", tags=["입고/재고"])
 app.include_router(closing.router, prefix="/api/closing", tags=["월말결산-생두"])
@@ -176,6 +178,7 @@ app.include_router(closing_coffee.router, prefix="/api/closing", tags=["월말�
 app.include_router(closing_excel.router, prefix="/api/closing", tags=["월말결산-엑셀"])
 app.include_router(simulation.router, prefix="/api/simulation", tags=["R&D 시뮬레이션"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["대시보드"])
+app.include_router(ticker.router, prefix="/api/dashboard", tags=["대시보드"])
 app.include_router(audit_log.router, prefix="/api/audit-log", tags=["변경 이력"])
 app.include_router(consumption_analysis.router, prefix="/api/consumption-analysis", tags=["소비 분석"])
 app.include_router(cost_analysis.router, prefix="/api/cost-analysis", tags=["원가 관리"])
@@ -184,6 +187,7 @@ app.include_router(market_price.router, prefix="/api/market-price", tags=["시�
 app.include_router(todos.router, prefix="/api/todos", tags=["To-Do"])
 app.include_router(settings.router, prefix="/api/settings", tags=["설정"])
 app.include_router(chat.router, prefix="/api/chat", tags=["AI 채팅"])
+app.include_router(shipment_upload.router, prefix="/api/shipment", tags=["출고일지"])
 
 # 정적 파일 서빙 (프론트엔드)
 static_dir = os.path.join(os.path.dirname(__file__), "static")

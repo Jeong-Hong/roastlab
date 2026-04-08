@@ -16,6 +16,7 @@ from models import (
 from schemas import (
     ClosingItemResponse, ClosingConfirm, ClosingActualStockUpdate,
 )
+from stock_calc import calc_monthly_stock
 
 router = APIRouter()
 
@@ -25,56 +26,12 @@ def _calc_system_stock(bean_id: int, year: int, month: int, db: Session) -> dict
     생두별 시스템 기재고 계산
     기재고 = 전월이월 + 당월입고 - 당월소비
     """
-    prev_month = month - 1
-    prev_year = year
-    if prev_month == 0:
-        prev_month = 12
-        prev_year = year - 1
-
-    prev_closing = db.query(MonthlyClosing).filter(
-        MonthlyClosing.green_bean_id == bean_id,
-        MonthlyClosing.year == prev_year,
-        MonthlyClosing.month == prev_month,
-        MonthlyClosing.is_confirmed == True,
-    ).first()
-
-    if prev_closing:
-        prev_carryover = prev_closing.carryover
-    else:
-        month_start = date(year, month, 1)
-        total_in = db.query(func.coalesce(func.sum(StockIn.quantity_kg), 0)).filter(
-            StockIn.green_bean_id == bean_id,
-            StockIn.date < month_start,
-        ).scalar()
-        total_out = db.query(
-            func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-        ).join(ProductionLog).filter(
-            DailyConsumption.green_bean_id == bean_id,
-            ProductionLog.production_date < month_start,
-        ).scalar()
-        prev_carryover = total_in - total_out
-
-    month_in = db.query(func.coalesce(func.sum(StockIn.quantity_kg), 0)).filter(
-        StockIn.green_bean_id == bean_id,
-        extract("year", StockIn.date) == year,
-        extract("month", StockIn.date) == month,
-    ).scalar()
-
-    month_cons = db.query(
-        func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-    ).join(ProductionLog).filter(
-        DailyConsumption.green_bean_id == bean_id,
-        extract("year", ProductionLog.production_date) == year,
-        extract("month", ProductionLog.production_date) == month,
-    ).scalar()
-
-    system_stock = prev_carryover + month_in - month_cons
-
+    raw = calc_monthly_stock(db, bean_id, year, month)
     return {
-        "prev_carryover": round(prev_carryover, 2),
-        "month_in": round(month_in, 2),
-        "month_cons": round(month_cons, 2),
-        "system_stock": round(system_stock, 2),
+        "prev_carryover": round(raw["prev_carryover"], 2),
+        "month_in": round(raw["month_in"], 2),
+        "month_cons": round(raw["month_cons"], 2),
+        "system_stock": round(raw["system_stock"], 2),
     }
 
 
@@ -87,7 +44,8 @@ def get_closing_preview(
     """
     월말 결산 미리보기
     활성 생두 + 비활성이지만 해당 월 소비 이력이 있는 생두
-    + 전월 이월 > 0인 비활성 생두 포함
+    + 전월 이월 > 0인 비활성 생두
+    + 당월 입고 이력이 있는 비활성 생두 포함
     """
     prev_month = month - 1
     prev_year = year
@@ -115,8 +73,15 @@ def get_closing_preview(
     ).all()
     carryover_bean_ids = {row[0] for row in carryover_bean_ids}
 
+    # Inactive beans with stock-in in the current month
+    stockin_bean_ids = db.query(StockIn.green_bean_id).filter(
+        extract("year", StockIn.date) == year,
+        extract("month", StockIn.date) == month,
+    ).distinct().all()
+    stockin_bean_ids = {row[0] for row in stockin_bean_ids}
+
     active_ids = {b.id for b in active_beans}
-    missing_ids = (inactive_bean_ids | carryover_bean_ids) - active_ids
+    missing_ids = (inactive_bean_ids | carryover_bean_ids | stockin_bean_ids) - active_ids
 
     inactive_beans = []
     if missing_ids:

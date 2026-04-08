@@ -390,7 +390,7 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
     # 카드 레이아웃 상수
     CARD_COLS = 4       # 생두명, 투입량, 누적, 종량
     GAP_ROWS = 1        # 카드 사이 빈 행
-    CARDS_PER_COL = 3   # 한 열에 3개 블렌딩
+    MAX_COLS = 3        # 한 줄에 최대 3개 블렌딩
     GAP_COLS = 1        # 카드 블록 사이 빈 컬럼
     BLOCK_WIDTH = CARD_COLS + GAP_COLS  # 5컬럼/블렌드 블록
 
@@ -417,9 +417,10 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
         # 블렌딩 데이터 전처리 (생두 정보 + 투입량 계산)
         blend_data = []
         for recipe in group_recipes:
-            items = []
             sorted_items = sorted(recipe.items, key=lambda x: x.ratio_pct, reverse=True)
-            cumulative = 0
+
+            # Collect bean names
+            bean_names = []
             for item in sorted_items:
                 bean = item.green_bean
                 if bean:
@@ -428,14 +429,28 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
                         GreenBean.is_active == True,
                     ).first()
                     display_bean = active_bean if active_bean else bean
-                    bean_name = display_bean.name
+                    bean_names.append(display_bean.name)
                 else:
-                    bean_name = "-"
+                    bean_names.append("-")
 
-                input_kg = round(batch_weight * item.ratio_pct / 100, 1) if batch_weight > 0 else 0
+            # Distribute weights: round smaller items, largest absorbs remainder
+            if batch_weight > 0:
+                raw = [batch_weight * item.ratio_pct / 100 for item in sorted_items]
+                max_idx = raw.index(max(raw))
+                target = round(batch_weight, 1)
+                distributed = [round(v, 1) if i != max_idx else 0 for i, v in enumerate(raw)]
+                others_sum = sum(distributed)
+                distributed[max_idx] = round(target - others_sum, 1)
+            else:
+                distributed = [0] * len(sorted_items)
+
+            items = []
+            cumulative = 0
+            for i, item in enumerate(sorted_items):
+                input_kg = distributed[i]
                 cumulative = round(cumulative + input_kg, 1)
                 items.append({
-                    "name": bean_name,
+                    "name": bean_names[i],
                     "input_kg": input_kg,
                     "cumulative": cumulative,
                 })
@@ -445,20 +460,30 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
                 "total": round(batch_weight, 1),
             })
 
-        # ── 세로 나열 배치 (첫 행/열 여백) ──
-        current_row = 2  # 첫 행 띄우기
-        col_group = 0     # 현재 열 그룹 (0, 1, 2...)
+        # ── 가로 MAX_COLS개씩 배치 후 아래로 줄바꿈 ──
+        row_band_start = 2  # 첫 행 띄우기
 
         for card_idx, blend in enumerate(blend_data):
-            # 한 열에 CARDS_PER_COL개씩 배치
-            pos_in_col = card_idx % CARDS_PER_COL
+            col_pos = card_idx % MAX_COLS   # 가로 위치 (0, 1, 2)
+            row_band = card_idx // MAX_COLS  # 몇 번째 줄 그룹인지
 
-            if card_idx > 0 and pos_in_col == 0:
-                # 새 열 그룹으로 이동
-                col_group += 1
-                current_row = 2
+            # 같은 줄 그룹 내에서 이전 카드들의 최대 높이를 계산하여 시작 행 결정
+            if col_pos == 0:
+                if row_band == 0:
+                    row_band_start = 2
+                else:
+                    # 이전 줄 그룹의 최대 카드 높이 기준으로 다음 줄 시작위치 계산
+                    prev_band_start_idx = (row_band - 1) * MAX_COLS
+                    prev_band_end_idx = min(row_band * MAX_COLS, len(blend_data))
+                    max_height = 0
+                    for pi in range(prev_band_start_idx, prev_band_end_idx):
+                        card_height = 1 + len(blend_data[pi]["items"]) + GAP_ROWS
+                        if card_height > max_height:
+                            max_height = card_height
+                    row_band_start = row_band_start + max_height
 
-            col_start = 2 + col_group * BLOCK_WIDTH  # 첫 열 띄우기
+            current_row = row_band_start
+            col_start = 2 + col_pos * BLOCK_WIDTH  # 첫 열 띄우기
 
             # ── 블렌딩 이름 헤더 (초록 배경) ──
             r = current_row
@@ -513,12 +538,9 @@ def export_recipe_print_excel(db: Session = Depends(get_db)):
                 c4.alignment = Alignment(horizontal="right", vertical="center")
                 c4.border = thin_border
 
-            # 다음 카드 시작 위치 = 헤더(1) + 데이터행 + 빈 행
-            current_row = r + 1 + len(blend["items"]) + GAP_ROWS
-
         # ── 열 너비 설정 ──
         ws.column_dimensions[get_column_letter(1)].width = 2  # 여백 열
-        total_col_groups = (len(blend_data) + CARDS_PER_COL - 1) // CARDS_PER_COL
+        total_col_groups = min(MAX_COLS, len(blend_data))
         for cg in range(total_col_groups):
             base = 2 + cg * BLOCK_WIDTH
             ws.column_dimensions[get_column_letter(base)].width = 24       # 생두명

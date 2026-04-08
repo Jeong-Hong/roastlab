@@ -39,7 +39,8 @@ def override_get_db():
 app.dependency_overrides[get_db] = override_get_db
 
 # Referer header to bypass API key middleware (same-origin check)
-HEADERS = {"Referer": "http://localhost:8000/"}
+# Also include API key as fallback for TestClient host mismatch
+HEADERS = {"Referer": "http://localhost:8000/", "X-API-Key": "dev-api-key-change-me"}
 
 
 @pytest.fixture(scope="session", autouse=True)

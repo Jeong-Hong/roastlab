@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func
 
 from database import get_db
-from models import ProductionLog, DailyConsumption, BlendRecipe, RecipeItem, GreenBean, Roaster, DailyShipment, StockIn
+from models import ProductionLog, DailyConsumption, BlendRecipe, RecipeItem, GreenBean
 from schemas import ProductionCreate, ProductionResponse, ConsumptionDetail
 from utils import check_closing_lock, audit_log
 from cache import cache_invalidate
+from stock_calc import calc_cumulative_stock
 
 router = APIRouter()
 
@@ -113,13 +114,7 @@ def check_stock(data: ProductionCreate, db: Session = Depends(get_db)):
     for item in recipe.items:
         need_kg = round(data.batch_count * batch_weight * (item.ratio_pct / 100), 2)
         bean = item.green_bean
-        total_in = db.query(
-            func.coalesce(func.sum(StockIn.quantity_kg), 0)
-        ).filter(StockIn.green_bean_id == bean.id).scalar()
-        total_out = db.query(
-            func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-        ).filter(DailyConsumption.green_bean_id == bean.id).scalar()
-        current_stock = round(total_in - total_out, 2)
+        current_stock = round(calc_cumulative_stock(db, bean.id), 2)
         if need_kg > current_stock:
             shortages.append({
                 "bean_name": bean.name if bean else f"ID:{item.green_bean_id}",
@@ -168,13 +163,7 @@ def create_production(data: ProductionCreate, db: Session = Depends(get_db)):
         for item in recipe.items:
             need_kg = round(data.batch_count * batch_weight * (item.ratio_pct / 100), 2)
             bean = item.green_bean
-            total_in = db.query(
-                func.coalesce(func.sum(StockIn.quantity_kg), 0)
-            ).filter(StockIn.green_bean_id == bean.id).scalar()
-            total_out = db.query(
-                func.coalesce(func.sum(DailyConsumption.quantity_kg), 0)
-            ).filter(DailyConsumption.green_bean_id == bean.id).scalar()
-            current_stock = round(total_in - total_out, 2)
+            current_stock = round(calc_cumulative_stock(db, bean.id), 2)
             if need_kg > current_stock:
                 shortages.append({
                     "bean_name": bean.name if bean else f"ID:{item.green_bean_id}",
@@ -297,7 +286,7 @@ def delete_production(log_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="생산 기록을 찾을 수 없습니다")
 
     # 결산 잠금 체크
-    _check_closing_lock(db, log.production_date)
+    check_closing_lock(db, log.production_date)
 
     recipe_name = log.recipe.name if log.recipe else ""
     _log(db, log.id, recipe_name, "delete",
@@ -307,24 +296,3 @@ def delete_production(log_id: int, db: Session = Depends(get_db)):
     db.commit()
     return {"message": "삭제되었습니다"}
 
-
-# ── 일일 출고량 ──
-
-@router.get("/shipment/", summary="출고량 조회")
-def get_shipment(shipment_date: date = Query(...), db: Session = Depends(get_db)):
-    """특정 날짜의 출고량 조회"""
-    record = db.query(DailyShipment).filter(DailyShipment.shipment_date == shipment_date).first()
-    return {"shipment_date": str(shipment_date), "quantity_kg": record.quantity_kg if record else 0}
-
-
-@router.post("/shipment/", summary="출고량 저장")
-def save_shipment(shipment_date: date = Query(...), quantity_kg: float = Query(..., ge=0), db: Session = Depends(get_db)):
-    """출고량 저장 (upsert — 날짜당 1건)"""
-    record = db.query(DailyShipment).filter(DailyShipment.shipment_date == shipment_date).first()
-    if record:
-        record.quantity_kg = quantity_kg
-    else:
-        record = DailyShipment(shipment_date=shipment_date, quantity_kg=quantity_kg)
-        db.add(record)
-    db.commit()
-    return {"shipment_date": str(shipment_date), "quantity_kg": quantity_kg}
