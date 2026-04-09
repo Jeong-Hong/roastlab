@@ -9,24 +9,34 @@
 ```
 roast-lab/
 │
-├── main.py                 # FastAPI 앱 진입점 + 미들웨어
+├── main.py                 # FastAPI 앱 진입점 + JWT 인증 미들웨어
 ├── database.py             # SQLite + SQLAlchemy 연결 (config.py 연동)
-├── models.py               # 15개 DB 테이블 ORM 모델 (인덱스 적용)
-├── schemas.py              # Pydantic 요청/응답 스키마
+├── models.py               # 28개 DB 테이블 ORM 모델 (인덱스 적용)
+├── auth.py                 # JWT 인증 유틸 (토큰 생성/검증, 비밀번호 해싱)
+├── stock_calc.py           # 재고 계산 (결산 기반)
 ├── config.py               # pydantic-settings 기반 환경 설정
 ├── utils.py                # 공통 유틸 (결산 잠금, 감사 로그)
 ├── backup.py               # DB 자동/수동 백업 + 일일 스케줄러
 ├── logging_config.py       # 중앙 로깅 설정 (파일 로테이션)
 ├── cache.py                # 인메모리 TTL 캐시
-├── .env                    # 환경 변수 (API Key, CORS 등)
+├── .env                    # 환경 변수 (JWT Secret, API Key, CORS 등)
 ├── requirements.txt        # Python 의존성
 │
-├── routers/                # API 라우터 (18개)
+├── schemas/                # Pydantic 요청/응답 스키마 (패키지)
+│   ├── __init__.py         # 생산/재고 등 공통 스키마
+│   ├── auth.py             # 인증/사용자 관리 스키마
+│   └── roasting.py         # 로스팅 세션 스키마
+│
+├── routers/                # API 라우터 (21개)
+│   ├── auth.py             # 인증 + 사용자 관리 (CRUD, 역할 기반)
 │   ├── suppliers.py        # 생두사 CRUD
 │   ├── green_beans.py      # 생두 CRUD + 활성/비활성 토글
 │   ├── roasters.py         # 로스터 CRUD
 │   ├── recipes.py          # 블렌딩 레시피 + 배합비 + 원가
 │   ├── production.py       # 생산 기록 + 소비량 자동 계산
+│   ├── roasting.py         # 로스팅 세션 + 생산 계획 + 이벤트/온도 로그
+│   ├── forecast.py         # 생산 예측 (가중이동평균) + 예측 정확도
+│   ├── shipment_upload.py  # 출고일지 Excel 업로드 + 상품명 매핑
 │   ├── stock.py            # 입고 등록 + 재고 현황
 │   ├── closing.py          # 월말 결산 - 생두
 │   ├── closing_coffee.py   # 월말 결산 - 원두
@@ -47,7 +57,7 @@ roast-lab/
 │   ├── base.css            # 리셋 + 기본 타이포
 │   ├── components.css      # UI 컴포넌트 스타일
 │   ├── pages.css           # 페이지별 레이아웃
-│   ├── core.js             # API 유틸, 라우팅, 공통 함수
+│   ├── core.js             # API 유틸, 라우팅, JWT 인증, 공통 함수
 │   ├── dashboard.js        # 대시보드
 │   ├── green-beans.js      # 생두 관리
 │   ├── recipes.js          # 레시피 + 원가
@@ -55,12 +65,18 @@ roast-lab/
 │   ├── closing.js          # 월말 결산
 │   ├── analysis.js         # 소비 분석
 │   ├── journal.js          # 생산 일지
+│   ├── forecast.js         # 생산 계획 (주간/월간/상세 뷰)
+│   ├── roasting.js         # 로스팅 세션 (온도/이벤트 기록)
+│   ├── roasting-records.js # 로스팅 기록 조회
 │   ├── simulation.js       # R&D 시뮬레이션
 │   ├── settings.js         # 설정 + 시장단가
+│   ├── users.js            # 사용자 관리 (관리자 전용)
+│   ├── chat.js             # AI 채팅
 │   └── roasters.js         # 로스터 관리
 │
-├── tests/                  # 테스트 (62개)
-│   ├── conftest.py         # 테스트 DB 픽스처
+├── tests/                  # 테스트 (75개)
+│   ├── conftest.py         # 테스트 DB 픽스처 (인메모리 SQLite)
+│   ├── test_auth.py        # 인증/사용자 관리 테스트
 │   ├── test_suppliers.py
 │   ├── test_green_beans.py
 │   ├── test_roasters.py
@@ -95,7 +111,8 @@ roast-lab/
 | 로깅 | Python logging + 파일 로테이션 |
 | 프론트엔드 | Vanilla JS 모듈형 SPA |
 | 테마 | 2종 (Dark / Light) |
-| 테스트 | pytest + httpx (62개 테스트) |
+| 인증 | **JWT** (python-jose) + bcrypt |
+| 테스트 | pytest + httpx (75개 테스트) |
 | Python | **3.10+** |
 
 ---
@@ -127,7 +144,7 @@ pytest tests/ -q
 
 ---
 
-## 📊 DB 모델 (15개 테이블)
+## 📊 DB 모델 (28개 테이블)
 
 ```
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
@@ -170,15 +187,19 @@ pytest tests/ -q
 
 ---
 
-## 🔗 API 엔드포인트 (18개 라우터)
+## 🔗 API 엔드포인트 (21개 라우터)
 
 | 라우터 | 경로 | 기능 |
 |--------|------|------|
+| 인증 | `/api/auth/` | JWT 로그인 + 사용자 CRUD + 역할 기반 접근 제어 |
 | 생두사 | `/api/suppliers/` | CRUD |
 | 생두 | `/api/green-beans/` | CRUD + 활성/비활성 토글 |
 | 로스터 | `/api/roasters/` | CRUD |
 | 레시피 | `/api/recipes/` | CRUD + 배합비 + 원가 계산 |
 | 생산 | `/api/production/` | 생산기록 + 소비량 자동 계산 |
+| 로스팅 | `/api/roasting/` | 세션 관리 + 온도/이벤트 로그 + 생산 계획 |
+| 생산예측 | `/api/production/forecast` | 가중이동평균 예측 + 정확도 추적 |
+| 출고업로드 | `/api/shipment/` | Excel 출고일지 업로드 + 상품명 매핑 |
 | 입고/재고 | `/api/stock/` | 입고 등록 + 재고 현황 |
 | 결산-생두 | `/api/closing/` | 기재고↔실재고 비교 + 결산 확정 |
 | 결산-원두 | `/api/closing/coffee/` | 원두 결산 |
@@ -217,14 +238,20 @@ CSS 변수 기반 2가지 테마 (LocalStorage 영속화):
 | 7 | 소비 분석 | 기간별 생두 소비 추이 |
 | 8 | 생산 일지 | 날짜별 생산 상세 기록 |
 | 9 | R&D 시뮬레이션 | 블렌딩 실험 + 원가 비교 + 레시피 채택 |
-| 10 | 설정 | 시장단가 조사 + 레시피 순서 + To-Do |
+| 10 | 로스팅 | 세션 시작 → 온도/이벤트 기록 → 확정 + 연속 배치 |
+| 11 | 로스팅 기록 | 과거 로스팅 세션 조회 + 상세 보기 |
+| 12 | 생산 계획 | 출고 기반 수요 예측 (주간/월간/상세 뷰) + 생두 발주 판단 |
+| 13 | 사용자 관리 | 사용자 CRUD + 역할/활성 관리 (관리자 전용) |
+| 14 | 설정 | 시장단가 조사 + 레시피 순서 + To-Do |
 
 ---
 
 ## 🔒 보안
 
-- **API Key 인증**: 외부 요청은 `X-API-Key` 헤더 또는 `api_key` 쿼리 파라미터 필요
-- **Same-origin 자동 허용**: 프론트엔드 요청은 인증 면제
+- **JWT 인증**: 로그인 시 토큰 발급, 모든 API 요청에 Bearer 토큰 필요
+- **역할 기반 접근 제어**: admin / user 역할별 API 경로 제한
+- **비밀번호 강제 변경**: 초기 비밀번호 변경 전까지 서버에서 API 차단
+- **XSS 방지**: 사용자 입력 이스케이프 처리
 - **CORS 설정**: `.env`에서 허용 출처 관리
 - **환경 변수 분리**: `.env` 파일로 민감 정보 관리 (`.gitignore`에 포함)
 
@@ -255,18 +282,18 @@ CSS 변수 기반 2가지 테마 (LocalStorage 영속화):
 
 ```bash
 pytest tests/ -q
-# 62 passed, 0 warnings
+# 75 passed, 0 warnings
 ```
 
-12개 테스트 파일에서 전체 CRUD + 비즈니스 로직 검증:
-- 생두사, 생두, 로스터, 레시피, 생산, 입고/재고
+13개 테스트 파일에서 전체 CRUD + 비즈니스 로직 검증:
+- 인증/사용자 관리, 생두사, 생두, 로스터, 레시피, 생산, 입고/재고
 - 월말 결산(생두/원두), 대시보드, 시뮬레이션, To-Do
 
 ---
 
 ## 📋 향후 개선 사항
 
-- [ ] 사용자 인증/로그인
+- [x] 사용자 인증/로그인 (JWT + 역할 기반)
 - [ ] 모바일 반응형 UI 개선
 - [ ] 대시보드 차트 고도화 (Chart.js 등)
 - [ ] PostgreSQL 마이그레이션 옵션
