@@ -574,9 +574,8 @@ let _prodSortMode = false;
 
 function saveProdOrder(roasterName, recipeIds) {
     // 서버 DB에 순서 저장
-    fetch(`/api/settings/recipe-order/${encodeURIComponent(roasterName)}`, {
+    api(`/api/settings/recipe-order/${encodeURIComponent(roasterName)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ recipe_ids: recipeIds })
     }).catch(() => { });
 }

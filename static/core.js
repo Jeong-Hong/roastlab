@@ -5,6 +5,179 @@
 
 const API = '';
 
+// ============================================
+// 인증 관리
+// ============================================
+function getToken() { return localStorage.getItem('roastlab-token'); }
+function setToken(token) { localStorage.setItem('roastlab-token', token); }
+function clearToken() { localStorage.removeItem('roastlab-token'); localStorage.removeItem('roastlab-user'); }
+function getUserInfo() {
+    try { return JSON.parse(localStorage.getItem('roastlab-user')); }
+    catch { return null; }
+}
+function setUserInfo(user) { localStorage.setItem('roastlab-user', JSON.stringify(user)); }
+
+// 일반 사용자 허용 탭
+const USER_ALLOWED_TABS = ['dashboard', 'roasting', 'roasting-records', 'forecast', 'journal'];
+
+function showLoginPage() {
+    document.getElementById('loginPage').style.display = 'flex';
+    document.getElementById('sidebar').style.display = 'none';
+    document.getElementById('mainContent').style.display = 'none';
+    document.getElementById('mobileMenuToggle').style.display = 'none';
+}
+
+function showApp() {
+    document.getElementById('loginPage').style.display = 'none';
+    document.getElementById('sidebar').style.display = '';
+    document.getElementById('mainContent').style.display = '';
+    document.getElementById('mobileMenuToggle').style.display = '';
+}
+
+async function doLogin() {
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const errorEl = document.getElementById('loginError');
+    errorEl.textContent = '';
+
+    if (!username || !password) {
+        errorEl.textContent = '아이디와 비밀번호를 입력하세요.';
+        return;
+    }
+
+    try {
+        const resp = await fetch(API + '/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            errorEl.textContent = data.detail || '로그인에 실패했습니다.';
+            return;
+        }
+        setToken(data.access_token);
+        if (data.must_change_password) {
+            await showForcePasswordChange();
+            return;
+        }
+        await initApp();
+    } catch (e) {
+        errorEl.textContent = '서버에 연결할 수 없습니다.';
+    }
+}
+
+function doLogout() {
+    clearToken();
+    showLoginPage();
+    document.getElementById('loginUsername').value = '';
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginError').textContent = '';
+}
+
+async function showForcePasswordChange() {
+    const card = document.querySelector('.login-card');
+    card.innerHTML = `
+        <div class="login-logo">R</div>
+        <h2>ROAST LAB</h2>
+        <p style="color:var(--text-secondary);margin-bottom:8px;">초기 비밀번호를 변경해야 합니다</p>
+        <input type="password" id="newPw1" class="form-control" placeholder="새 비밀번호 (4자 이상)"
+               style="margin-bottom:12px;text-align:center;">
+        <input type="password" id="newPw2" class="form-control" placeholder="새 비밀번호 확인"
+               style="margin-bottom:16px;text-align:center;"
+               onkeydown="if(event.key==='Enter')submitForcePasswordChange()">
+        <button onclick="submitForcePasswordChange()" class="btn btn-primary" style="width:100%;padding:10px;">비밀번호 변경</button>
+        <p id="pwChangeError" style="color:var(--red);margin-top:12px;font-size:13px;min-height:20px;"></p>
+    `;
+    document.getElementById('loginPage').style.display = 'flex';
+}
+
+async function submitForcePasswordChange() {
+    const pw1 = document.getElementById('newPw1').value;
+    const pw2 = document.getElementById('newPw2').value;
+    const errorEl = document.getElementById('pwChangeError');
+    errorEl.textContent = '';
+
+    if (pw1.length < 4) { errorEl.textContent = '비밀번호는 4자 이상이어야 합니다.'; return; }
+    if (pw1 !== pw2) { errorEl.textContent = '비밀번호가 일치하지 않습니다.'; return; }
+
+    try {
+        const resp = await fetch(API + '/api/auth/me/password', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+            body: JSON.stringify({ current_password: '_force_change_', new_password: pw1 }),
+        });
+
+        if (!resp.ok) {
+            // 현재 비밀번호 검증 우회 — 서버에서 처리 필요
+            // fallback: 직접 로그인 페이지로
+            errorEl.textContent = '변경에 실패했습니다. 관리자에게 문의하세요.';
+            return;
+        }
+        showToast('비밀번호가 변경되었습니다.');
+        // 로그인 페이지 복원 후 재로그인
+        location.reload();
+    } catch (e) {
+        errorEl.textContent = '서버에 연결할 수 없습니다.';
+    }
+}
+
+function applyRoleRestrictions(role) {
+    const userNameEl = document.getElementById('currentUserName');
+    const userInfo = getUserInfo();
+    if (userNameEl && userInfo) {
+        const roleLabel = role === 'admin' ? '관리자' : '일반';
+        userNameEl.textContent = `${userInfo.display_name || userInfo.username} (${roleLabel})`;
+    }
+
+    if (role === 'admin') {
+        // 관리자: 전체 탭 표시
+        document.querySelectorAll('.nav-item[data-tab]').forEach(el => el.style.display = '');
+        document.querySelectorAll('.nav-group-label').forEach(el => el.style.display = '');
+        return;
+    }
+
+    // 일반 사용자: 허용 탭만 표시
+    document.querySelectorAll('.nav-item[data-tab]').forEach(el => {
+        el.style.display = USER_ALLOWED_TABS.includes(el.dataset.tab) ? '' : 'none';
+    });
+
+    // 빈 그룹 레이블 숨기기
+    document.querySelectorAll('.nav-group-label').forEach(label => {
+        let nextEl = label.nextElementSibling;
+        let hasVisible = false;
+        while (nextEl && !nextEl.classList.contains('nav-group-label')) {
+            if (nextEl.classList.contains('nav-item') && nextEl.style.display !== 'none') {
+                hasVisible = true;
+                break;
+            }
+            nextEl = nextEl.nextElementSibling;
+        }
+        label.style.display = hasVisible ? '' : 'none';
+    });
+}
+
+async function initApp() {
+    const token = getToken();
+    if (!token) { showLoginPage(); return; }
+    try {
+        const resp = await fetch(API + '/api/auth/me', {
+            headers: { 'Authorization': 'Bearer ' + token },
+        });
+        if (!resp.ok) { clearToken(); showLoginPage(); return; }
+        const user = await resp.json();
+        setUserInfo(user);
+        applyRoleRestrictions(user.role);
+        showApp();
+        // 일반 사용자는 허용된 첫번째 탭으로, admin은 대시보드로
+        const defaultTab = user.role === 'admin' ? 'dashboard' : USER_ALLOWED_TABS[0];
+        switchTab(defaultTab);
+    } catch {
+        clearToken();
+        showLoginPage();
+    }
+}
+
 // Theme
 function setTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -29,6 +202,8 @@ function setTheme(theme) {
                 wrapper.appendChild(table);
             }
         });
+        // 인증 확인 후 앱 초기화
+        initApp();
     });
 })();
 
@@ -77,10 +252,18 @@ function currentMonthStr() {
 
 async function api(url, options = {}) {
     try {
+        const token = getToken();
+        const headers = { 'Content-Type': 'application/json', ...options.headers };
+        if (token) headers['Authorization'] = 'Bearer ' + token;
         const resp = await fetch(API + url, {
-            headers: { 'Content-Type': 'application/json', ...options.headers },
             ...options,
+            headers,
         });
+        if (resp.status === 401) {
+            clearToken();
+            showLoginPage();
+            throw new Error('인증이 만료되었습니다. 다시 로그인하세요.');
+        }
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
             let msg = `HTTP ${resp.status}`;
@@ -152,6 +335,13 @@ function renderPagination(containerId, total, currentPage, loadFn) {
 // 탭 전환
 // ============================================
 function switchTab(tabName) {
+    // 역할별 접근 제한 — 허용되지 않은 탭 차단
+    const user = getUserInfo();
+    if (user && user.role !== 'admin' && !USER_ALLOWED_TABS.includes(tabName)) {
+        showToast('접근 권한이 없는 페이지입니다.', 'error');
+        return;
+    }
+
     // Close mobile sidebar on tab switch
     if (window.innerWidth <= 1024) {
         const sidebar = document.getElementById('sidebar');
@@ -188,6 +378,7 @@ function switchTab(tabName) {
         'forecast': loadForecastTab,
         'roasting': loadRoastingTab,
         'roasting-records': loadRoastingRecords,
+        'users': typeof loadUsers === 'function' ? loadUsers : null,
     };
     if (loaders[tabName]) loaders[tabName]();
 }

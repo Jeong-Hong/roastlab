@@ -8,6 +8,7 @@ let _rstStartTime = null;
 let _rstOffsetSeconds = 0;
 let _rstFirstCrackTime = null;
 let _rstPrevLogs = [];
+let _rstPrevEvents = [];
 let _rstLastSettings = null; // 연속 배치용
 let _rstLastHighlightMin = -1;
 
@@ -194,6 +195,14 @@ async function startRoastingSession(e) {
         _rstFirstCrackTime = null;
         _rstLastHighlightMin = -1;
 
+        // 디벨롭 타임 UI 리셋
+        document.getElementById('rstDevTimeWrap').style.display = 'none';
+        document.getElementById('rstDevTime').textContent = '00:00';
+
+        // 현재 온도/RoR 초기화
+        document.getElementById('rstCurrentTemp').textContent = '-';
+        document.getElementById('rstCurrentRor').textContent = '-';
+
         // 세션 이름 표시
         const recipeName = document.getElementById('rstRecipe').options[document.getElementById('rstRecipe').selectedIndex].text;
         const roasterName = document.getElementById('rstRoaster').options[document.getElementById('rstRoaster').selectedIndex].text;
@@ -203,12 +212,15 @@ async function startRoastingSession(e) {
         // 배치 진행률 표시
         _updateBatchProgress(roasterId, recipeId);
 
-        // 직전 배치 온도 로드
+        // 직전 배치 온도 + 이벤트 로드
         _rstPrevLogs = [];
+        _rstPrevEvents = [];
         try {
             const prev = await api(`/api/roasting/sessions/${_rstSessionId}/previous-logs`);
             _rstPrevLogs = prev.logs || [];
+            _rstPrevEvents = prev.events || [];
         } catch (e) {}
+        _renderPrevEvents();
 
         // 온도 로그 테이블 생성 (17분)
         _buildLogTable();
@@ -288,7 +300,7 @@ function _parseTimeInput(str) {
 function _buildLogTable() {
     const tbody = document.getElementById('rstLogTableBody');
     let html = '';
-    for (let min = 0; min <= 17; min++) {
+    for (let min = 1; min <= 17; min++) {
         const prevLog = _rstPrevLogs.find(l => Math.floor(l.elapsed_seconds / 60) === min);
         const prevTemp = prevLog ? prevLog.temp : '';
         html += `<tr data-minute="${min}">
@@ -491,7 +503,8 @@ async function rstConfirmEnd() {
             `<strong>${recipeName}</strong> | \uBC30\uCD9C \uC628\uB3C4: ${temp || '-'}\u2103 | \uC18C\uC694\uC2DC\uAC04: ${_fmtTime(elapsed)} | \uB514\uBCA8\uB86D: ${devTime}`;
 
         _showView('complete');
-        showToast('\uB85C\uC2A4\uD305 \uC644\uB8CC');
+        showToast('로스팅 완료');
+        rstLoadPlans();
     } catch (e) {}
 }
 
@@ -533,7 +546,31 @@ function _addEventToLog(type, elapsed, temp, value) {
 }
 
 function _eventLabel(type) {
-    return { TP: 'TP', HEAT_CHANGE: '\uD654\uB825\uBCC0\uACBD', FIRST_CRACK: '1\uCC28\uD06C\uB799', END: '\uC885\uB8CC' }[type] || type;
+    return { TP: 'TP', HEAT_CHANGE: '화력변경', FIRST_CRACK: '1차크랙', END: '종료' }[type] || type;
+}
+
+function _renderPrevEvents() {
+    const el = document.getElementById('rstPrevEventLog');
+    if (!el) return;
+
+    if (!_rstPrevEvents || _rstPrevEvents.length === 0) {
+        el.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:20px;font-size:12px">직전 배치 없음</div>';
+        return;
+    }
+
+    const colors = { TP: '#60a5fa', HEAT_CHANGE: '#fb923c', FIRST_CRACK: '#f472b6', END: '#ef4444' };
+
+    el.innerHTML = _rstPrevEvents.map(e => {
+        const color = colors[e.event_type] || 'var(--text-muted)';
+        const label = _eventLabel(e.event_type);
+        const extra = e.value != null ? ` (화력:${e.value})` : '';
+        const tempStr = e.temp != null ? `${e.temp}℃` : '';
+        return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-light);font-size:12px">
+            <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:600;color:#fff;background:${color}">${label}</span>
+            <span style="color:var(--text-secondary);font-weight:600">${_fmtTime(e.elapsed_seconds)}</span>
+            <span style="color:var(--text-muted)">${tempStr}${extra}</span>
+        </div>`;
+    }).join('');
 }
 
 // ── 뷰 전환 ──
@@ -571,12 +608,15 @@ async function rstResumeSession(sessionId) {
         // 배치 진행률
         _updateBatchProgress(s.roaster_id, s.recipe_id);
 
-        // 직전 배치 로그 로드
+        // 직전 배치 로그 + 이벤트 로드
         _rstPrevLogs = [];
+        _rstPrevEvents = [];
         try {
             const prev = await api(`/api/roasting/sessions/${_rstSessionId}/previous-logs`);
             _rstPrevLogs = prev.logs || [];
+            _rstPrevEvents = prev.events || [];
         } catch (e) {}
+        _renderPrevEvents();
 
         // 온도 로그 테이블 빌드
         _buildLogTable();
@@ -861,8 +901,9 @@ async function confirmDraftGroup(ids) {
                 }
             }
         }
-        showToast(`${ids.length}\uAC74 \uD655\uC815 \uC644\uB8CC`);
+        showToast(`${ids.length}건 확정 완료`);
         loadProductionDrafts();
+        rstLoadPlans();
     } catch (e) {}
 }
 
@@ -872,8 +913,9 @@ async function confirmDraftSession(sessionId, force = false) {
             ? `/api/roasting/sessions/${sessionId}/confirm?force=true`
             : `/api/roasting/sessions/${sessionId}/confirm`;
         await api(url, { method: 'POST' });
-        showToast('\uD655\uC815 \uC644\uB8CC');
+        showToast('확정 완료');
         loadProductionDrafts();
+        rstLoadPlans();
     } catch (e) {
         if (e.stockShortage) {
             const msg = e.shortages.map(s =>

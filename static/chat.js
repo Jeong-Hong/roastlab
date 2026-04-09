@@ -64,7 +64,7 @@ async function sendChat() {
   try {
     const res = await fetch('/api/chat/', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
       body: JSON.stringify({
         message: msg,
         history: chatHistory.slice(-10),

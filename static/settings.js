@@ -5,8 +5,7 @@ const MENU_ORDER_KEY = 'menu_order';
 
 async function getSavedMenuOrder() {
     try {
-        const res = await fetch(`/api/settings/${MENU_ORDER_KEY}`);
-        const data = await res.json();
+        const data = await api(`/api/settings/${MENU_ORDER_KEY}`);
         return data.value || null;
     } catch { return null; }
 }
@@ -56,6 +55,10 @@ function applyMenuOrder(order) {
         nav.appendChild(label);
         grouped[group].forEach(tab => nav.appendChild(items[tab]));
     });
+
+    // 메뉴 재구성 후 역할 제한 다시 적용
+    const user = getUserInfo();
+    if (user) applyRoleRestrictions(user.role);
 }
 
 function openMenuOrderModal() {
@@ -112,9 +115,8 @@ function saveMenuOrder() {
     const list = document.getElementById('menuOrderList');
     const order = Array.from(list.querySelectorAll('.menu-order-item')).map(el => el.dataset.tab);
     // 서버에 저장
-    fetch(`/api/settings/${MENU_ORDER_KEY}`, {
+    api(`/api/settings/${MENU_ORDER_KEY}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value: order })
     }).catch(() => { });
     applyMenuOrder(order);
@@ -123,9 +125,8 @@ function saveMenuOrder() {
 }
 
 function resetMenuOrder() {
-    fetch(`/api/settings/${MENU_ORDER_KEY}`, {
+    api(`/api/settings/${MENU_ORDER_KEY}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ value: null })
     }).then(() => location.reload()).catch(() => location.reload());
 }

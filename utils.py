@@ -31,6 +31,7 @@ def audit_log(
     entity_name: str,
     action: str,
     detail: str,
+    username: str = "",
 ):
     """Record an audit log entry."""
     db.add(AuditLog(
@@ -39,4 +40,5 @@ def audit_log(
         entity_name=entity_name,
         action=action,
         detail=detail,
+        username=username,
     ))

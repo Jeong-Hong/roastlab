@@ -15,8 +15,17 @@ class Settings(BaseSettings):
     API_KEY: str = "dev-api-key-change-me"
     GEMINI_API_KEY: str = ""
 
+    # JWT Authentication
+    JWT_SECRET_KEY: str = "change-me-in-production-roastlab-secret"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 480  # 8시간 (근무시간)
+
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:8000", "http://127.0.0.1:8000"]
+    CORS_ORIGINS: List[str] = [
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://172.30.1.38:8000",
+    ]
 
     # Backup
     BACKUP_DIR: str = "backups"

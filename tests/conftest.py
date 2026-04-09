@@ -8,6 +8,9 @@ import sys
 # Ensure the project root is importable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# 테스트 환경 표시 — lifespan에서 실제 DB 시딩 방지
+os.environ["TESTING"] = "1"
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -37,25 +40,42 @@ def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 
-# Referer header to bypass API key middleware (same-origin check)
-# Also include API key as fallback for TestClient host mismatch
-HEADERS = {"Referer": "http://localhost:8000/", "X-API-Key": "dev-api-key-change-me"}
+# 테이블 생성 + admin 사용자 + JWT 토큰 — 모듈 로드 시 즉시 실행
+Base.metadata.create_all(bind=test_engine)
+
+from auth import create_access_token, hash_password
+from models import User
+
+_db = TestSessionLocal()
+_db.add(User(
+    username="admin",
+    hashed_password=hash_password("admin"),
+    display_name="테스트 관리자",
+    role="admin",
+    is_active=True,
+))
+_db.commit()
+_db.close()
+
+_token = create_access_token({"sub": "admin", "role": "admin"})
+HEADERS = {"Authorization": f"Bearer {_token}"}
 
 
 @pytest.fixture(scope="session", autouse=True)
 def setup_database():
-    """Create all tables once per test session."""
-    Base.metadata.create_all(bind=test_engine)
+    """Tables already created at module level; just handle teardown."""
     yield
     Base.metadata.drop_all(bind=test_engine)
 
 
 @pytest.fixture(autouse=True)
 def clean_tables():
-    """Clean all table data between tests, preserving schema."""
+    """Clean all table data between tests, preserving schema. users 테이블은 보존."""
     yield
     with test_engine.connect() as conn:
         for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "users":
+                continue  # admin 사용자 보존
             conn.execute(table.delete())
         conn.commit()
 

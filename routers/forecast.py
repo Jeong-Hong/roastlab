@@ -18,7 +18,7 @@ router = APIRouter()
 
 @router.get("/forecast", summary="블렌딩별 주간 생산 예측")
 def get_production_forecast(
-    weeks: int = Query(4, ge=2, le=12, description="분석 주간 수"),
+    weeks: int = Query(4, ge=1, le=12, description="분석 주간 수"),
     db: Session = Depends(get_db),
 ):
     """
@@ -246,6 +246,15 @@ def get_production_forecast(
             else:
                 status = "safe"
 
+            monthly_required = round(required_kg * 4, 1)
+            monthly_diff = round(current_stock - monthly_required, 1)
+            if monthly_diff < 0:
+                monthly_status = "danger"
+            elif monthly_diff < monthly_required * 0.2:
+                monthly_status = "warning"
+            else:
+                monthly_status = "safe"
+
             green_bean_requirements.append({
                 "bean_id": bid,
                 "bean_name": bean.name,
@@ -253,6 +262,9 @@ def get_production_forecast(
                 "current_stock_kg": current_stock,
                 "diff_kg": diff_kg,
                 "status": status,
+                "monthly_required_kg": monthly_required,
+                "monthly_diff_kg": monthly_diff,
+                "monthly_status": monthly_status,
             })
 
         # Sort: danger first, then warning, then safe

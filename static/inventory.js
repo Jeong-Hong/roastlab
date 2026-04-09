@@ -114,9 +114,7 @@ async function loadInventory() {
         }
         const [y, m] = monthInput.value.split('-').map(Number);
 
-        const resp = await fetch(`/api/stock/inventory?year=${y}&month=${m}`);
-        if (!resp.ok) throw new Error('재고 조회 실패');
-        const data = await resp.json();
+        const data = await api(`/api/stock/inventory?year=${y}&month=${m}`);
 
         document.getElementById('stat-total-stock').textContent = `${data.total_stock_kg.toLocaleString()} kg`;
         document.getElementById('stat-month-in').textContent = `${data.month_stock_in_kg.toLocaleString()} kg`;
@@ -125,9 +123,8 @@ async function loadInventory() {
         // 해당 월 결산 확정 여부 확인
         const badge = document.getElementById('inventoryClosingBadge');
         try {
-            const closingResp = await fetch(`/api/closing/?year=${y}&month=${m}`);
-            if (closingResp.ok) {
-                const closingData = await closingResp.json();
+            const closingData = await api(`/api/closing/?year=${y}&month=${m}`);
+            if (closingData) {
                 const hasConfirmed = closingData.some(c => c.is_confirmed);
                 if (hasConfirmed) {
                     badge.innerHTML = `<span style="background:rgba(74,222,128,0.12);color:var(--success);padding:3px 10px;border-radius:20px;border:1px solid rgba(74,222,128,0.25)">✅ ${y}년 ${m}월 결산 확정</span>`;
@@ -193,9 +190,7 @@ async function loadAuditLog(page) {
         let url = `/api/audit-log/?limit=${PAGE_SIZE}&offset=${offset}`;
         if (entityType) url += `&entity_type=${entityType}`;
 
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error('이력 조회 실패');
-        const result = await resp.json();
+        const result = await api(url);
         const logs = result.items || [];
         const total = result.total || 0;
 

@@ -22,8 +22,10 @@ from backup import create_backup, list_backups, start_daily_backup_scheduler
 from config import settings as app_settings
 from database import Base, engine
 
-# 테이블 자동 생성
+# 모델 import → Base에 테이블 메타데이터 등록
+import models  # noqa: F401
 
+# 테이블 자동 생성
 Base.metadata.create_all(bind=engine)
 
 # 기존 테이블에 누락된 컬럼 자동 추가
@@ -34,17 +36,33 @@ def _ensure_columns():
         return
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    # blend_recipes 테이블 존재 확인
+    # blend_recipes.sort_order
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='blend_recipes'")
-    if not cursor.fetchone():
-        conn.close()
-        return
-    # blend_recipes 테이블에 sort_order 컬럼 추가
-    cursor.execute("PRAGMA table_info(blend_recipes)")
-    columns = [col[1] for col in cursor.fetchall()]
-    if 'sort_order' not in columns:
-        cursor.execute("ALTER TABLE blend_recipes ADD COLUMN sort_order INTEGER DEFAULT 0")
-        conn.commit()
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(blend_recipes)")
+        columns = [col[1] for col in cursor.fetchall()]
+        if 'sort_order' not in columns:
+            cursor.execute("ALTER TABLE blend_recipes ADD COLUMN sort_order INTEGER DEFAULT 0")
+            conn.commit()
+
+    # audit_logs.username
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='audit_logs'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(audit_logs)")
+        audit_cols = [col[1] for col in cursor.fetchall()]
+        if 'username' not in audit_cols:
+            cursor.execute("ALTER TABLE audit_logs ADD COLUMN username TEXT DEFAULT ''")
+            conn.commit()
+
+    # users.must_change_password
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(users)")
+        user_cols = [col[1] for col in cursor.fetchall()]
+        if 'must_change_password' not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN DEFAULT 0")
+            conn.commit()
+
     conn.close()
 
 _ensure_columns()
@@ -52,6 +70,7 @@ _ensure_columns()
 # 라우터 임포트
 from routers import (
     audit_log,
+    auth,
     chat,
     closing,
     closing_coffee,
@@ -88,6 +107,33 @@ async def lifespan(app: FastAPI):
     if path:
         logger.info(f"[백업] DB 자동 백업 완료: {path}")
     start_daily_backup_scheduler()
+
+    # 기본 admin 계정 자동 생성 (테스트 환경에서는 건너뛰기)
+    import os
+    if not os.environ.get("TESTING"):
+        import secrets
+        from auth import hash_password
+        from database import SessionLocal
+        from models import User
+        db = SessionLocal()
+        try:
+            if not db.query(User).filter(User.username == "admin").first():
+                initial_pw = secrets.token_urlsafe(12)
+                db.add(User(
+                    username="admin",
+                    hashed_password=hash_password(initial_pw),
+                    display_name="관리자",
+                    role="admin",
+                    is_active=True,
+                    must_change_password=True,
+                ))
+                db.commit()
+                logger.warning("[인증] 기본 admin 계정 생성 완료")
+                logger.warning(f"[인증] 초기 비밀번호: {initial_pw}")
+                logger.warning("[인증] 로그인 후 반드시 비밀번호를 변경하세요!")
+        finally:
+            db.close()
+
     yield
     # Shutdown: nothing to clean up
 
@@ -108,30 +154,84 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# API Key authentication middleware
+# JWT 인증 미들웨어
 _PUBLIC_PREFIXES = ("/static", "/docs", "/openapi.json", "/redoc")
+_AUTH_EXEMPT_PATHS = ("/api/auth/login",)
 
 
 @app.middleware("http")
-async def api_key_auth(request: Request, call_next):
-    """Require API key for /api/* endpoints (external requests only)."""
+async def jwt_auth_middleware(request: Request, call_next):
+    """JWT 토큰 기반 인증 + 역할별 경로 제한"""
     path = request.url.path
-    # Allow public paths and frontend root
+
+    # 공개 경로: 인증 불필요
     if path == "/" or any(path.startswith(p) for p in _PUBLIC_PREFIXES):
         return await call_next(request)
-    # Check API key for /api/* routes
+
+    # 로그인 엔드포인트: 인증 불필요
+    if any(path == p for p in _AUTH_EXEMPT_PATHS):
+        return await call_next(request)
+
+    # /api/* 경로: JWT 토큰 필수
     if path.startswith("/api/"):
-        # Allow requests from the frontend served by this server (same host)
-        referer = request.headers.get("referer", "")
-        request_host = request.headers.get("host", "")
-        is_same_origin = request_host and request_host in referer
-        if not is_same_origin:
-            key = request.headers.get("X-API-Key") or request.query_params.get("api_key")
-            if key != app_settings.API_KEY:
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "유효하지 않은 API Key입니다."},
-                )
+        from auth import is_path_allowed_for_user
+        from cache import cache_get, cache_set
+        from jose import JWTError, jwt as jose_jwt
+        from models import User
+
+        auth_header = request.headers.get("Authorization", "")
+        token = auth_header[7:] if auth_header.startswith("Bearer ") else None
+
+        if not token:
+            return JSONResponse(status_code=401, content={"detail": "인증이 필요합니다."})
+
+        try:
+            payload = jose_jwt.decode(
+                token, app_settings.JWT_SECRET_KEY,
+                algorithms=[app_settings.JWT_ALGORITHM]
+            )
+            username = payload.get("sub")
+            if not username:
+                return JSONResponse(status_code=401, content={"detail": "유효하지 않은 토큰입니다."})
+        except JWTError:
+            return JSONResponse(status_code=401, content={"detail": "유효하지 않은 토큰입니다."})
+
+        # DB에서 사용자 활성 상태 확인 (30초 캐시)
+        cache_key = f"user_active:{username}"
+        cached = cache_get(cache_key)
+        if cached is None:
+            from database import get_db as _get_db
+            # 테스트 환경에서는 dependency_overrides를 통해 테스트 DB 사용
+            db_gen = app.dependency_overrides.get(_get_db, _get_db)()
+            db = next(db_gen)
+            try:
+                user = db.query(User).filter(User.username == username).first()
+                if not user or not user.is_active:
+                    return JSONResponse(status_code=401, content={"detail": "비활성화된 계정입니다."})
+                cached = {"role": user.role, "is_active": True, "must_change_password": bool(user.must_change_password)}
+                cache_set(cache_key, cached, ttl=30)
+            finally:
+                try:
+                    next(db_gen, None)
+                except StopIteration:
+                    pass
+        elif not cached.get("is_active"):
+            return JSONResponse(status_code=401, content={"detail": "비활성화된 계정입니다."})
+
+        role = cached["role"]
+
+        # 비밀번호 강제 변경 필요 시, 비밀번호 변경/로그아웃 외 API 차단
+        if cached.get("must_change_password") and path not in ("/api/auth/me/password", "/api/auth/me"):
+            return JSONResponse(status_code=403, content={"detail": "비밀번호 변경이 필요합니다."})
+
+        # 역할별 경로 제한
+        if role != "admin" and not is_path_allowed_for_user(path, request.method):
+            return JSONResponse(status_code=403, content={"detail": "접근 권한이 없습니다."})
+
+        # 요청에 사용자 정보 첨부
+        request.state.username = username
+        request.state.role = role
+
     return await call_next(request)
 
 
@@ -179,6 +279,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 # API 라우터 등록
+app.include_router(auth.router, prefix="/api/auth", tags=["인증"])
 app.include_router(suppliers.router, prefix="/api/suppliers", tags=["생두사"])
 app.include_router(green_beans.router, prefix="/api/green-beans", tags=["생두"])
 app.include_router(roasters.router, prefix="/api/roasters", tags=["로스터"])

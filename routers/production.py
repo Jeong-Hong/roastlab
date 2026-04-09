@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from cache import cache_invalidate
 from database import get_db
-from models import BlendRecipe, DailyConsumption, GreenBean, ProductionLog, RecipeItem
+from models import BlendRecipe, DailyConsumption, GreenBean, ProductionLog, RecipeItem, RoastingPlan
 from schemas import ConsumptionDetail, ProductionCreate, ProductionResponse
 from stock_calc import calc_cumulative_stock
 from utils import audit_log, check_closing_lock
@@ -291,6 +291,15 @@ def delete_production(log_id: int, db: Session = Depends(get_db)):
     recipe_name = log.recipe.name if log.recipe else ""
     _log(db, log.id, recipe_name, "delete",
          f"생산 삭제: {log.production_date} / {recipe_name} / {log.batch_count}배치")
+
+    # 로스팅 계획 완료 카운트 감소
+    plan = db.query(RoastingPlan).filter(
+        RoastingPlan.date == log.production_date,
+        RoastingPlan.roaster_id == log.recipe.roaster_id if log.recipe else False,
+        RoastingPlan.recipe_id == log.recipe_id,
+    ).first()
+    if plan and plan.completed_count > 0:
+        plan.completed_count = max(0, plan.completed_count - log.batch_count)
 
     db.delete(log)
     db.commit()

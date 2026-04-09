@@ -1,3 +1,48 @@
+/* === 로그인 페이지 === */
+.login-page {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    height: 100vh;
+    background: var(--bg-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.login-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 40px;
+    width: 100%;
+    max-width: 360px;
+    text-align: center;
+}
+
+.login-card h2 {
+    color: var(--gold);
+    font-size: 24px;
+    margin: 12px 0 4px;
+}
+
+.login-logo {
+    width: 56px;
+    height: 56px;
+    background: var(--gold);
+    color: var(--bg-primary);
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    font-weight: 700;
+}
+
 .header-actions {
     display: flex;
     align-items: center;
@@ -212,7 +257,7 @@
     padding: 12px;
     font-size: 13px;
     color: var(--text-secondary);
-    border-bottom: 1px solid var(--border-light);
+    border-bottom: 1px solid var(--border);
     vertical-align: middle;
 }
 
@@ -221,6 +266,17 @@
 }
 
 .data-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+/* 생산계획 테이블 행 구분선 */
+#forecastTableWrap {
+    border-collapse: collapse;
+}
+#forecastTableWrap td {
+    border-bottom: 1px solid var(--border);
+}
+#forecastTableWrap tbody tr:last-child td {
     border-bottom: none;
 }
 

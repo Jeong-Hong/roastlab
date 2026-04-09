@@ -111,7 +111,7 @@ async function loadConsumptionAnalysis() {
 async function exportCostExcel() {
     try {
         showToast('엑셀 생성 중...');
-        const res = await fetch('/api/cost-analysis/export');
+        const res = await fetch('/api/cost-analysis/export', { headers: { 'Authorization': 'Bearer ' + getToken() } });
         if (!res.ok) throw new Error('다운로드 실패');
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);

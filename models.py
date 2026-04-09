@@ -229,6 +229,21 @@ class SimulationItem(Base):
     green_bean = relationship("GreenBean", back_populates="simulation_items")
 
 
+class User(Base):
+    """사용자 계정"""
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), nullable=False, unique=True, index=True)
+    hashed_password = Column(String(200), nullable=False)
+    display_name = Column(String(100), default="")
+    role = Column(String(20), nullable=False, default="user")  # "admin" or "user"
+    is_active = Column(Boolean, default=True)
+    must_change_password = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now())
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
 class AuditLog(Base):
     """변경 이력 로그"""
     __tablename__ = "audit_logs"
@@ -239,6 +254,7 @@ class AuditLog(Base):
     entity_name = Column(String(200), default="")       # 대상 이름 (표시용)
     action = Column(String(50), nullable=False, index=True)         # create/update/price_change/supplier_change/toggle_active
     detail = Column(Text, default="")                   # 변경 상세 내용
+    username = Column(String(50), default="")            # 작업자
     created_at = Column(DateTime, default=datetime.now, server_default=func.now(), index=True)
 
 

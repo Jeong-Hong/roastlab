@@ -169,6 +169,21 @@ def delete_session(session_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     if session.is_confirmed:
         raise HTTPException(400, "확정된 세션은 삭제할 수 없습니다. 생산입력에서 관리하세요.")
+
+    # END 이벤트가 기록된 세션이면 계획 완료 카운트 감소
+    has_end = db.query(SessionEvent).filter(
+        SessionEvent.session_id == session_id,
+        SessionEvent.event_type == "END",
+    ).first()
+    if has_end:
+        plan = db.query(RoastingPlan).filter(
+            RoastingPlan.date == session.date,
+            RoastingPlan.roaster_id == session.roaster_id,
+            RoastingPlan.recipe_id == session.recipe_id,
+        ).first()
+        if plan and plan.completed_count > 0:
+            plan.completed_count -= 1
+
     db.delete(session)
     db.commit()
     logger.info(f"[로스팅] 세션 삭제 #{session_id}")
@@ -250,6 +265,7 @@ def record_event(session_id: int, data: SessionEventCreate, db: Session = Depend
 
     # END 이벤트 시: 세션 종료 처리
     if data.event_type == "END":
+        already_ended = session.ended_at is not None
         now = datetime.now(KST)
         session.ended_at = now
 
@@ -260,6 +276,16 @@ def record_event(session_id: int, data: SessionEventCreate, db: Session = Depend
         ).first()
         if first_crack:
             session.develop_time = data.elapsed_seconds - first_crack.elapsed_seconds
+
+        # 생산 계획 완료 카운트 증가 (최초 종료 시에만, 중복 방지)
+        if not already_ended:
+            plan = db.query(RoastingPlan).filter(
+                RoastingPlan.date == session.date,
+                RoastingPlan.roaster_id == session.roaster_id,
+                RoastingPlan.recipe_id == session.recipe_id,
+            ).first()
+            if plan and plan.completed_count < plan.batch_count:
+                plan.completed_count += 1
 
     db.commit()
     logger.info(f"[로스팅] 이벤트 #{session_id} {data.event_type} at {data.elapsed_seconds}s")
@@ -340,15 +366,6 @@ def confirm_session(
 
     session.is_confirmed = True
 
-    # 생산 계획 완료 카운트 증가 (확정 시점)
-    plan = db.query(RoastingPlan).filter(
-        RoastingPlan.date == session.date,
-        RoastingPlan.roaster_id == session.roaster_id,
-        RoastingPlan.recipe_id == session.recipe_id,
-    ).first()
-    if plan and plan.completed_count < plan.batch_count:
-        plan.completed_count += 1
-
     db.commit()
     logger.info(f"[로스팅] 세션 확정 #{session_id} → ProductionLog #{prod_log.id}")
     return {"message": "확정 완료", "production_log_id": prod_log.id}
@@ -370,16 +387,21 @@ def get_previous_session_logs(session_id: int, db: Session = Depends(get_db)):
     ).order_by(RoastingSession.id.desc()).first()
 
     if not prev_session:
-        return {"previous_session_id": None, "logs": []}
+        return {"previous_session_id": None, "logs": [], "events": []}
 
     logs = db.query(SessionLog).filter(
         SessionLog.session_id == prev_session.id,
     ).order_by(SessionLog.elapsed_seconds).all()
 
+    events = db.query(SessionEvent).filter(
+        SessionEvent.session_id == prev_session.id,
+    ).order_by(SessionEvent.elapsed_seconds).all()
+
     return {
         "previous_session_id": prev_session.id,
         "recipe_name": prev_session.recipe.name if prev_session.recipe else "",
         "logs": [{"elapsed_seconds": l.elapsed_seconds, "temp": l.temp, "ror": l.ror} for l in logs],
+        "events": [{"event_type": e.event_type, "elapsed_seconds": e.elapsed_seconds, "temp": e.temp, "value": e.value} for e in events],
     }
 
 
