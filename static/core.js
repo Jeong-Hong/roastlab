@@ -25,6 +25,10 @@ function showLoginPage() {
     document.getElementById('sidebar').style.display = 'none';
     document.getElementById('mainContent').style.display = 'none';
     document.getElementById('mobileMenuToggle').style.display = 'none';
+    const chatBtn = document.getElementById('chatFloatBtn');
+    const chatPanel = document.getElementById('chatPanel');
+    if (chatBtn) chatBtn.style.display = 'none';
+    if (chatPanel) chatPanel.style.display = 'none';
 }
 
 function showApp() {
@@ -32,6 +36,10 @@ function showApp() {
     document.getElementById('sidebar').style.display = '';
     document.getElementById('mainContent').style.display = '';
     document.getElementById('mobileMenuToggle').style.display = '';
+    const chatBtn = document.getElementById('chatFloatBtn');
+    const chatPanel = document.getElementById('chatPanel');
+    if (chatBtn) chatBtn.style.display = '';
+    if (chatPanel) chatPanel.style.display = '';
 }
 
 async function doLogin() {

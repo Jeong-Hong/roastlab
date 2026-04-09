@@ -410,6 +410,10 @@ def get_previous_session_logs(session_id: int, db: Session = Depends(get_db)):
 @router.get("/plans", summary="당일 생산 계획 조회")
 def get_plans(plan_date: date_type = Query(None), db: Session = Depends(get_db)):
     d = plan_date or datetime.now(KST).date()
+    # 지난 날짜 계획 자동 삭제 (오늘 기준)
+    today = datetime.now(KST).date()
+    db.query(RoastingPlan).filter(RoastingPlan.date < today).delete()
+    db.commit()
     plans = db.query(RoastingPlan).options(
         joinedload(RoastingPlan.roaster),
         joinedload(RoastingPlan.recipe),
