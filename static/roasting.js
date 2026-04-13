@@ -1117,3 +1117,60 @@ function _rstRenderHeatSlots() {
         </tr>`;
     }).join('');
 }
+
+async function rstSaveHeatSlot(slotIndex) {
+    if (!_rstSessionId) return;
+    const tempInput = document.querySelector(`.rst-heat-slot-temp[data-slot="${slotIndex}"]`);
+    const heatInput = document.querySelector(`.rst-heat-slot-heat[data-slot="${slotIndex}"]`);
+    if (!tempInput || !heatInput) return;
+
+    const tempStr = tempInput.value.trim();
+    const heatStr = heatInput.value.trim();
+    const temp = tempStr === '' ? null : parseFloat(tempStr);
+    const heat = heatStr === '' ? null : parseFloat(heatStr);
+
+    // 이전 상태와 동일하면 저장 스킵
+    const prev = _rstHeatSlots[slotIndex];
+    if (prev && prev.temp === temp && prev.heat === heat) return;
+    if (!prev && temp === null && heat === null) return;
+
+    try {
+        const res = await api(`/api/roasting/sessions/${_rstSessionId}/heat-slots/${slotIndex}`, {
+            method: 'PUT',
+            body: JSON.stringify({ temp, heat }),
+        });
+        if (res.deleted) {
+            delete _rstHeatSlots[slotIndex];
+        } else {
+            _rstHeatSlots[slotIndex] = { temp: res.temp, heat: res.heat };
+        }
+    } catch (e) {}
+}
+
+function rstAddHeatSlot() {
+    // 현재 렌더된 slot_index 중 최대값 + 1 (없으면 7부터 시작)
+    const max = _rstHeatSlotsRendered.length > 0
+        ? Math.max(..._rstHeatSlotsRendered)
+        : 6;
+    const next = max + 1;
+    // placeholder 플래그로 등록 (DB에는 없지만 UI에 빈 행으로 보이도록)
+    _rstHeatSlots[next] = { temp: null, heat: null, _placeholder: true };
+    _rstRenderHeatSlots();
+}
+
+async function rstDeleteHeatSlot(slotIndex) {
+    if (slotIndex < 7) return;  // 상시 슬롯은 삭제 불가
+    const existing = _rstHeatSlots[slotIndex];
+    const wasPlaceholder = existing && existing._placeholder;
+
+    // UI에서 제거
+    delete _rstHeatSlots[slotIndex];
+    _rstRenderHeatSlots();
+
+    // DB에 실제 데이터가 있었다면 DELETE 호출
+    if (existing && !wasPlaceholder && _rstSessionId) {
+        try {
+            await api(`/api/roasting/sessions/${_rstSessionId}/heat-slots/${slotIndex}`, { method: 'DELETE' });
+        } catch (e) {}
+    }
+}
