@@ -636,5 +636,9 @@ def _session_to_detail(s: RoastingSession) -> dict:
             [{"id": e.id, "event_type": e.event_type, "elapsed_seconds": e.elapsed_seconds, "temp": e.temp, "value": e.value, "memo": e.memo or ""} for e in s.events],
             key=lambda x: x["elapsed_seconds"],
         ),
+        "heat_slots": sorted(
+            [{"slot_index": hs.slot_index, "temp": hs.temp, "heat": hs.heat} for hs in s.heat_slots],
+            key=lambda x: x["slot_index"],
+        ),
     })
     return d
