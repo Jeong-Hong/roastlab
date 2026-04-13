@@ -22,9 +22,11 @@ from models import (
     RoastingPlan,
     RoastingSession,
     SessionEvent,
+    SessionHeatSlot,
     SessionLog,
 )
 from schemas.roasting import (
+    HeatSlotUpsert,
     OperatorResponse,
     SessionCreate,
     SessionEventCreate,
@@ -572,6 +574,51 @@ def delete_plan(plan_id: int, db: Session = Depends(get_db)):
     db.delete(plan)
     db.commit()
     return {"message": "삭제 완료"}
+
+
+# ── 화력/온도 슬롯 CRUD ──
+
+@router.put("/sessions/{session_id}/heat-slots/{slot_index}", summary="화력/온도 슬롯 업서트 또는 삭제")
+def upsert_heat_slot(
+    session_id: int,
+    slot_index: int,
+    data: HeatSlotUpsert,
+    db: Session = Depends(get_db),
+):
+    # 세션 존재 확인
+    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
+    if not session:
+        raise HTTPException(404, "세션을 찾을 수 없습니다")
+    if slot_index < 1:
+        raise HTTPException(400, "slot_index는 1 이상이어야 합니다")
+
+    existing = db.query(SessionHeatSlot).filter(
+        SessionHeatSlot.session_id == session_id,
+        SessionHeatSlot.slot_index == slot_index,
+    ).first()
+
+    # 둘 다 null이면 삭제
+    if data.temp is None and data.heat is None:
+        if existing:
+            db.delete(existing)
+            db.commit()
+            return {"deleted": True, "slot_index": slot_index, "temp": None, "heat": None}
+        return {"deleted": False, "slot_index": slot_index, "temp": None, "heat": None}
+
+    # 업서트
+    if existing:
+        existing.temp = data.temp
+        existing.heat = data.heat
+    else:
+        existing = SessionHeatSlot(
+            session_id=session_id,
+            slot_index=slot_index,
+            temp=data.temp,
+            heat=data.heat,
+        )
+        db.add(existing)
+    db.commit()
+    return {"deleted": False, "slot_index": slot_index, "temp": existing.temp, "heat": existing.heat}
 
 
 # ── 로스팅 DB 초기화 ──
