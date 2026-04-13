@@ -92,6 +92,8 @@ async function loadRoastingTab() {
 
 let _rstRoasters = [];
 let _rstAllRecipes = [];
+let _rstHeatSlots = {};  // { slot_index: {temp, heat, _placeholder?} }
+let _rstHeatSlotsRendered = [];  // 현재 렌더된 slot_index 목록 (정렬됨)
 
 function _renderOperatorChips(ops) {
     const container = document.getElementById('rstOperatorChips');
@@ -1083,4 +1085,35 @@ async function dismissDraft(sessionId) {
         showToast('\uC0AD\uC81C \uC644\uB8CC');
         loadProductionDrafts();
     } catch (e) {}
+}
+
+// ============================================
+// 화력/온도 슬롯
+// ============================================
+
+function _rstRenderHeatSlots() {
+    const body = document.getElementById('rstHeatSlotBody');
+    if (!body) return;
+
+    // 렌더할 slot_index 목록 계산
+    const stored = Object.keys(_rstHeatSlots).map(Number).sort((a, b) => a - b);
+    const indices = new Set([1, 2, 3, 4, 5, 6]);  // 상시 슬롯
+    stored.forEach(i => { if (i >= 7) indices.add(i); });  // 추가 슬롯만
+    const sorted = Array.from(indices).sort((a, b) => a - b);
+    _rstHeatSlotsRendered = sorted;
+
+    body.innerHTML = sorted.map(idx => {
+        const data = _rstHeatSlots[idx] || {};
+        const tempVal = data.temp != null ? data.temp : '';
+        const heatVal = data.heat != null ? data.heat : '';
+        const delBtn = idx >= 7
+            ? `<button class="btn-icon" onclick="rstDeleteHeatSlot(${idx})" title="삭제" style="color:var(--error);font-size:11px">✕</button>`
+            : '';
+        return `<tr>
+            <td style="text-align:center;padding:3px;color:var(--text-muted);font-size:11px">${idx}</td>
+            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-temp" data-slot="${idx}" value="${tempVal}" onblur="rstSaveHeatSlot(${idx})" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-heat" data-slot="${idx}" value="${heatVal}" onblur="rstSaveHeatSlot(${idx})" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="text-align:center;padding:3px">${delBtn}</td>
+        </tr>`;
+    }).join('');
 }
