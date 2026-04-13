@@ -621,6 +621,23 @@ def upsert_heat_slot(
     return {"deleted": False, "slot_index": slot_index, "temp": existing.temp, "heat": existing.heat}
 
 
+@router.delete("/sessions/{session_id}/heat-slots/{slot_index}", summary="화력/온도 슬롯 삭제")
+def delete_heat_slot(
+    session_id: int,
+    slot_index: int,
+    db: Session = Depends(get_db),
+):
+    existing = db.query(SessionHeatSlot).filter(
+        SessionHeatSlot.session_id == session_id,
+        SessionHeatSlot.slot_index == slot_index,
+    ).first()
+    if existing:
+        db.delete(existing)
+        db.commit()
+        return {"deleted": True}
+    return {"deleted": False}
+
+
 # ── 로스팅 DB 초기화 ──
 
 @router.delete("/reset", summary="로스팅 데이터 초기화")
