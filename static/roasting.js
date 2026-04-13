@@ -396,12 +396,11 @@ function _rstKeyHandler(e) {
 
     // 온도 입력칸에서 T/F/C/E 누르면 단축키로 처리
     const key = e.key.toUpperCase();
-    if (['T', 'F', 'C', 'E'].includes(key)) {
+    if (['T', 'C', 'E'].includes(key)) {
         e.preventDefault();
         if (isTempInput) _rstFocusBeforeModal = e.target;
         switch (key) {
             case 'T': rstTriggerEvent('TP'); break;
-            case 'F': rstOpenHeatChangeModal(); break;
             case 'C': rstTriggerEvent('FIRST_CRACK'); break;
             case 'E': rstOpenEndModal(); break;
         }
@@ -494,32 +493,6 @@ async function rstConfirmOffset() {
 
     closeModal();
     showToast(`타이머 ${_fmtTime(newTime)}으로 조절`);
-}
-
-// ── 화력 변경 모달 ──
-function rstOpenHeatChangeModal() {
-    if (!_rstSessionId) return;
-    document.getElementById('rstHeatTemp').value = '';
-    document.getElementById('rstHeatValue').value = '';
-    document.getElementById('modalOverlay').classList.add('active');
-    document.getElementById('rstHeatModal').classList.add('active');
-    setTimeout(() => document.getElementById('rstHeatTemp').focus(), 50);
-}
-
-async function rstConfirmHeatChange() {
-    if (!_rstSessionId) return;
-    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
-    const temp = parseFloat(document.getElementById('rstHeatTemp').value) || null;
-    const value = parseFloat(document.getElementById('rstHeatValue').value) || null;
-    try {
-        const res = await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
-            method: 'POST',
-            body: JSON.stringify({ event_type: 'HEAT_CHANGE', elapsed_seconds: elapsed, temp: temp, value: value, memo: '' }),
-        });
-        closeModal();
-        _addEventToLog('HEAT_CHANGE', elapsed, temp, value, res.id);
-        showToast('\uD654\uB825 \uBCC0\uACBD \uAE30\uB85D');
-    } catch (e) {}
 }
 
 // ── 종료 모달 ──
@@ -636,22 +609,11 @@ function rstOpenEventEditModal(el) {
     const type = el.dataset.eventType;
     const elapsed = parseInt(el.dataset.elapsed) || 0;
     const temp = el.dataset.temp;
-    const value = el.dataset.value;
 
     document.getElementById('rstEditEventId').value = eventId;
     document.getElementById('rstEditEventType').textContent = _eventLabel(type);
     document.getElementById('rstEditEventTime').value = _fmtTime(elapsed);
     document.getElementById('rstEditEventTemp').value = temp;
-
-    const valueGroup = document.getElementById('rstEditEventValueGroup');
-    const valueInput = document.getElementById('rstEditEventValue');
-    if (type === 'HEAT_CHANGE') {
-        valueGroup.style.display = '';
-        valueInput.value = value;
-    } else {
-        valueGroup.style.display = 'none';
-        valueInput.value = '';
-    }
 
     const deleteBtn = document.getElementById('rstEditEventDeleteBtn');
     deleteBtn.style.display = type === 'END' ? 'none' : '';
@@ -666,12 +628,10 @@ async function rstConfirmEventEdit() {
     if (!eventId) return;
     const elapsed = _parseTimeInput(document.getElementById('rstEditEventTime').value);
     const temp = parseFloat(document.getElementById('rstEditEventTemp').value) || null;
-    const value = parseFloat(document.getElementById('rstEditEventValue').value) || null;
 
     const body = {};
     if (elapsed >= 0) body.elapsed_seconds = elapsed;
     if (temp != null) body.temp = temp;
-    if (value != null) body.value = value;
 
     try {
         await api(`/api/roasting/events/${eventId}`, {
@@ -705,10 +665,13 @@ async function _refreshEventLog() {
         el.innerHTML = '';
         _rstFirstCrackTime = null;
         const events = (s.events || []).sort((a, b) => b.elapsed_seconds - a.elapsed_seconds);
-        events.forEach(e => {
-            _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value, e.id);
-            if (e.event_type === 'FIRST_CRACK') _rstFirstCrackTime = e.elapsed_seconds;
-        });
+        // HEAT_CHANGE는 폐기된 이벤트 타입 — 과거 데이터가 있어도 라이브 화면에 표시하지 않음
+        events
+            .filter(e => e.event_type !== 'HEAT_CHANGE')
+            .forEach(e => {
+                _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value, e.id);
+                if (e.event_type === 'FIRST_CRACK') _rstFirstCrackTime = e.elapsed_seconds;
+            });
         // 1차크랙이 없으면 디벨롭/DTR 숨김
         if (_rstFirstCrackTime == null) {
             document.getElementById('rstDevTimeWrap').style.display = 'none';
