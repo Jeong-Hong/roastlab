@@ -235,8 +235,23 @@ function renderRecipes(data) {
     grid.innerHTML = html;
 }
 
-function downloadRecipeExcel() {
-    window.location.href = '/api/recipes/export/print-excel';
+async function downloadRecipeExcel() {
+    try {
+        showToast('엑셀 생성 중...');
+        const res = await fetch('/api/recipes/export/print-excel', { headers: { 'Authorization': 'Bearer ' + getToken() } });
+        if (!res.ok) throw new Error('다운로드 실패');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const today = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `블렌딩_${today}.xlsx`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('엑셀 다운로드 완료');
+    } catch (e) {
+        showToast('다운로드 실패', 'error');
+    }
 }
 
 function addRecipeItem(containerId = 'recipeItems', totalId = 'ratioTotal') {

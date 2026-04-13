@@ -27,6 +27,10 @@ class Settings(BaseSettings):
         "http://172.30.1.38:8000",
     ]
 
+    # Weather (Open-Meteo, API 키 불필요)
+    WEATHER_LAT: float = 37.55   # 인천 서구 부근
+    WEATHER_LON: float = 126.68
+
     # Backup
     BACKUP_DIR: str = "backups"
     BACKUP_HOUR: int = 3

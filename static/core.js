@@ -416,5 +416,11 @@ function closeModal() {
     document.querySelectorAll('.modal').forEach(m => m.classList.remove('active'));
     // 생두 모달의 수정/추가 모드 초기화
     document.getElementById('beanId').value = '';
+    // 로스팅 온도 입력칸 포커스 복원
+    if (typeof _rstFocusBeforeModal !== 'undefined' && _rstFocusBeforeModal) {
+        const el = _rstFocusBeforeModal;
+        _rstFocusBeforeModal = null;
+        setTimeout(() => el.focus(), 50);
+    }
 }
 

@@ -30,6 +30,7 @@ USER_READONLY_PREFIXES = [
     "/api/recipes",             # 레시피 목록 (로스팅/생산일지에서 참조)
     "/api/shipment",            # 출고 데이터 (생산계획에서 참조)
     "/api/settings",            # 메뉴 순서 등 앱 설정
+    "/api/weather",             # 외부 온습도 (로스팅 탭에서 참조)
 ]
 
 

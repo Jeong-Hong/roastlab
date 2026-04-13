@@ -437,6 +437,10 @@ class RoastingSession(Base):
     bbp = Column(Float, nullable=True)
     dc = Column(Float, nullable=True)
 
+    # 외부 환경
+    weather_temp = Column(Float, nullable=True)
+    weather_humidity = Column(Float, nullable=True)
+
     in_weight = Column(Float, nullable=True)
     timer_offset_seconds = Column(Integer, default=0)
     memo = Column(Text, default="")

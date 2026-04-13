@@ -107,14 +107,28 @@ async function updateActualStock(beanId, value, year, month, focusNextIndex) {
     _closingBusy = false;
 }
 
-function downloadClosingExcel() {
+async function downloadClosingExcel() {
     const monthInput = document.getElementById('closingMonth');
     if (!monthInput.value) {
         showToast('결산 월을 선택하세요', 'error');
         return;
     }
     const [year, month] = monthInput.value.split('-').map(Number);
-    window.location.href = `/api/closing/export-excel?year=${year}&month=${month}`;
+    try {
+        showToast('엑셀 생성 중...');
+        const res = await fetch(`/api/closing/export-excel?year=${year}&month=${month}`, { headers: { 'Authorization': 'Bearer ' + getToken() } });
+        if (!res.ok) throw new Error('다운로드 실패');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `월말마감_${year}-${String(month).padStart(2,'0')}.xlsx`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('엑셀 다운로드 완료');
+    } catch (e) {
+        showToast('다운로드 실패', 'error');
+    }
 }
 
 async function confirmClosing() {
