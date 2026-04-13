@@ -1124,11 +1124,31 @@ function _rstRenderHeatSlots() {
             : '';
         return `<tr>
             <td style="text-align:center;padding:3px;color:var(--text-muted);font-size:11px">${idx}</td>
-            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-temp" data-slot="${idx}" value="${tempVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
-            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-heat" data-slot="${idx}" value="${heatVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="padding:3px"><input type="number" step="0.1" min="0" inputmode="decimal" class="rst-heat-slot-temp" data-slot="${idx}" value="${tempVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="rstHeatSlotKeydown(event, this)" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="padding:3px"><input type="number" step="0.1" min="0" inputmode="decimal" class="rst-heat-slot-heat" data-slot="${idx}" value="${heatVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="rstHeatSlotKeydown(event, this)" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
             <td style="text-align:center;padding:3px">${delBtn}</td>
         </tr>`;
     }).join('');
+}
+
+function rstHeatSlotKeydown(event, el) {
+    // 숫자 입력만 허용 — e/E (지수), +/- (부호) 차단
+    if (['e', 'E', '+', '-'].includes(event.key)) {
+        event.preventDefault();
+        return;
+    }
+    // Enter → 다음 입력칸으로 포커스 이동 (blur에 의해 저장 트리거)
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        const inputs = Array.from(document.querySelectorAll('#rstHeatSlotBody .rst-heat-slot-temp, #rstHeatSlotBody .rst-heat-slot-heat'));
+        const idx = inputs.indexOf(el);
+        if (idx >= 0 && idx + 1 < inputs.length) {
+            inputs[idx + 1].focus();
+            inputs[idx + 1].select();
+        } else {
+            el.blur();
+        }
+    }
 }
 
 async function rstSaveHeatSlot(slotIndex) {
