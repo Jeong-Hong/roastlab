@@ -235,6 +235,10 @@ async function startRoastingSession(e) {
         // 온도 로그 테이블 생성 (17분)
         _buildLogTable();
 
+        // 화력/온도 슬롯 초기화 (새 세션)
+        _rstHeatSlots = {};
+        _rstRenderHeatSlots();
+
         // 이벤트 로그 초기화
         document.getElementById('rstEventLog').innerHTML = '<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px">이벤트가 없습니다</div>';
 
@@ -766,6 +770,15 @@ async function rstResumeSession(sessionId) {
 
         // 온도 로그 테이블 빌드
         _buildLogTable();
+
+        // 화력/온도 슬롯 복원
+        _rstHeatSlots = {};
+        if (s.heat_slots && s.heat_slots.length > 0) {
+            s.heat_slots.forEach(hs => {
+                _rstHeatSlots[hs.slot_index] = { temp: hs.temp, heat: hs.heat };
+            });
+        }
+        _rstRenderHeatSlots();
 
         // 기존 로그 복원
         (s.logs || []).forEach(l => {
