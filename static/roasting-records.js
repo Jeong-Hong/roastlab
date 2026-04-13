@@ -257,6 +257,30 @@ async function loadRstRecordDetail(id) {
             </div>`;
         }
 
+        // ── \uD654\uB825/\uC628\uB3C4 \uC785\uB825 (\uC2E0\uadDC) ──
+        if (s.heat_slots && s.heat_slots.length > 0) {
+            html += `<div style="padding:16px 18px;border-radius:var(--radius-md);background:var(--bg-elevated);border:1px solid var(--border);margin-bottom:16px">
+                <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:12px">\uD654\uB825/\uC628\uB3C4 \uC785\uB825</div>
+                <table style="width:100%;border-collapse:collapse;font-size:12px">
+                    <thead><tr>
+                        <th style="text-align:center;padding:8px 10px;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);border-bottom:2px solid var(--border);width:50px">#</th>
+                        <th style="text-align:center;padding:8px 10px;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);border-bottom:2px solid var(--border)">\uC628\uB3C4</th>
+                        <th style="text-align:center;padding:8px 10px;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);border-bottom:2px solid var(--border)">\uD654\uB825</th>
+                    </tr></thead>
+                    <tbody>${s.heat_slots.map((hs, i) => {
+                        const bg = i % 2 === 0 ? 'transparent' : 'var(--bg-base)';
+                        const tempStr = hs.temp != null ? `${hs.temp}\u2103` : '-';
+                        const heatStr = hs.heat != null ? hs.heat : '-';
+                        return `<tr style="background:${bg}">
+                            <td style="text-align:center;padding:7px 10px;font-family:monospace;color:var(--text-secondary)">${hs.slot_index}</td>
+                            <td style="text-align:center;padding:7px 10px;font-weight:700;color:#fb923c;font-family:monospace">${tempStr}</td>
+                            <td style="text-align:center;padding:7px 10px;font-weight:600;color:#fbbf24;font-family:monospace">${heatStr}</td>
+                        </tr>`;
+                    }).join('')}</tbody>
+                </table>
+            </div>`;
+        }
+
         // ── \uC628\uB3C4 \uB85C\uADF8 ──
         if (s.logs && s.logs.length > 0) {
             html += `<div style="padding:16px 18px;border-radius:var(--radius-md);background:var(--bg-elevated);border:1px solid var(--border)">
