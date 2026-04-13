@@ -724,9 +724,6 @@
                                 <button class="btn" onclick="rstTriggerEvent('TP')" style="font-size:13px;padding:10px">
                                     <span style="font-weight:700;color:#60a5fa">T</span> 터닝포인트
                                 </button>
-                                <button class="btn" onclick="rstOpenHeatChangeModal()" style="font-size:13px;padding:10px">
-                                    <span style="font-weight:700;color:#fb923c">F</span> 화력 변경
-                                </button>
                                 <button class="btn" onclick="rstTriggerEvent('FIRST_CRACK')" style="font-size:13px;padding:10px">
                                     <span style="font-weight:700;color:#f472b6">C</span> 1차 크랙
                                 </button>
@@ -746,13 +743,26 @@
                         </div>
                         <div class="card" style="flex:1">
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                                <!-- 좌측: 화력/온도 슬롯 입력 -->
+                                <div>
+                                    <h4 class="card-title" style="margin-bottom:8px">화력/온도 입력</h4>
+                                    <table id="rstHeatSlotTable" style="width:100%;border-collapse:collapse;font-size:12px">
+                                        <thead>
+                                            <tr>
+                                                <th style="text-align:center;padding:4px;color:var(--text-muted);font-weight:500;width:28px">#</th>
+                                                <th style="text-align:center;padding:4px;color:var(--text-muted);font-weight:500">온도</th>
+                                                <th style="text-align:center;padding:4px;color:var(--text-muted);font-weight:500">화력</th>
+                                                <th style="width:24px"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="rstHeatSlotBody"></tbody>
+                                    </table>
+                                    <button class="btn btn-sm" onclick="rstAddHeatSlot()" style="margin-top:6px;width:100%;font-size:11px">+ 추가</button>
+                                </div>
+                                <!-- 우측: 현재 배치 이벤트 로그 -->
                                 <div>
                                     <h4 class="card-title" style="margin-bottom:8px">현재 배치</h4>
                                     <div id="rstEventLog" style="max-height:300px;overflow-y:auto"></div>
-                                </div>
-                                <div>
-                                    <h4 class="card-title" style="margin-bottom:8px;opacity:0.6">직전 배치</h4>
-                                    <div id="rstPrevEventLog" style="max-height:300px;overflow-y:auto;opacity:0.5"></div>
                                 </div>
                             </div>
                         </div>
@@ -2043,11 +2053,6 @@
             <input type="number" id="rstEditEventTemp" step="1"
                 onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmEventEdit()}">
         </div>
-        <div class="form-group" id="rstEditEventValueGroup" style="display:none">
-            <label>화력</label>
-            <input type="number" id="rstEditEventValue" step="0.5"
-                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmEventEdit()}">
-        </div>
         <div class="modal-footer" style="display:flex;gap:8px;justify-content:space-between;padding-top:16px">
             <button id="rstEditEventDeleteBtn" class="btn btn-danger" onclick="rstDeleteEvent()" style="font-size:12px">삭제</button>
             <div style="display:flex;gap:8px">
@@ -2057,27 +2062,6 @@
         </div>
     </div>
 
-    <!-- 로스팅 화력 변경 모달 -->
-    <div class="modal" id="rstHeatModal" style="max-width:320px">
-        <div class="modal-header">
-            <h3>화력 변경</h3>
-            <button class="modal-close" onclick="closeModal()">&times;</button>
-        </div>
-        <div class="form-group">
-            <label>현재 온도 (℃)</label>
-            <input type="number" id="rstHeatTemp" step="1"
-                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('rstHeatValue').focus()}">
-        </div>
-        <div class="form-group">
-            <label>화력값</label>
-            <input type="number" id="rstHeatValue" step="0.1"
-                onkeydown="if(event.key==='Enter'){event.preventDefault();rstConfirmHeatChange()}">
-        </div>
-        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
-            <button class="btn" onclick="closeModal()">취소</button>
-            <button class="btn btn-primary" onclick="rstConfirmHeatChange()">기록</button>
-        </div>
-    </div>
 
     <!-- 로스팅 1차크랙 모달 -->
     <div class="modal" id="rstCrackModal" style="max-width:320px">
