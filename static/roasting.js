@@ -1124,8 +1124,8 @@ function _rstRenderHeatSlots() {
             : '';
         return `<tr>
             <td style="text-align:center;padding:3px;color:var(--text-muted);font-size:11px">${idx}</td>
-            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-temp" data-slot="${idx}" value="${tempVal}" onblur="rstSaveHeatSlot(${idx})" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
-            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-heat" data-slot="${idx}" value="${heatVal}" onblur="rstSaveHeatSlot(${idx})" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-temp" data-slot="${idx}" value="${tempVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
+            <td style="padding:3px"><input type="number" step="0.1" class="rst-heat-slot-heat" data-slot="${idx}" value="${heatVal}" onblur="rstSaveHeatSlot(${idx})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" style="width:100%;padding:4px 6px;border-radius:4px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:12px;text-align:center;font-family:monospace"></td>
             <td style="text-align:center;padding:3px">${delBtn}</td>
         </tr>`;
     }).join('');
@@ -1157,7 +1157,9 @@ async function rstSaveHeatSlot(slotIndex) {
         } else {
             _rstHeatSlots[slotIndex] = { temp: res.temp, heat: res.heat };
         }
-    } catch (e) {}
+    } catch (e) {
+        showToast('슬롯 저장에 실패했습니다', 'error');
+    }
 }
 
 function rstAddHeatSlot() {
@@ -1184,6 +1186,8 @@ async function rstDeleteHeatSlot(slotIndex) {
     if (existing && !wasPlaceholder && _rstSessionId) {
         try {
             await api(`/api/roasting/sessions/${_rstSessionId}/heat-slots/${slotIndex}`, { method: 'DELETE' });
-        } catch (e) {}
+        } catch (e) {
+            showToast('슬롯 삭제에 실패했습니다', 'error');
+        }
     }
 }

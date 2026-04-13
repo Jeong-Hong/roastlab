@@ -197,6 +197,7 @@ def get_session(session_id: int, db: Session = Depends(get_db)):
         joinedload(RoastingSession.recipe),
         joinedload(RoastingSession.logs),
         joinedload(RoastingSession.events),
+        joinedload(RoastingSession.heat_slots),
     ).filter(RoastingSession.id == session_id).first()
     if not session:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
@@ -643,6 +644,7 @@ def delete_heat_slot(
 @router.delete("/reset", summary="로스팅 데이터 초기화")
 def reset_roasting_data(db: Session = Depends(get_db)):
     """로스팅 관련 4개 테이블만 초기화 (기존 RoastLab 데이터 영향 없음)"""
+    db.query(SessionHeatSlot).delete()
     db.query(SessionEvent).delete()
     db.query(SessionLog).delete()
     db.query(RoastingSession).delete()
