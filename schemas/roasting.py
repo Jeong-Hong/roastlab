@@ -43,7 +43,7 @@ class SessionLogCreate(BaseModel):
 
 
 class SessionEventCreate(BaseModel):
-    event_type: str = Field(..., pattern="^(TP|HEAT_CHANGE|FIRST_CRACK|END)$")
+    event_type: str = Field(..., pattern="^(TP|FIRST_CRACK|END)$")
     elapsed_seconds: int
     temp: Optional[float] = None
     value: Optional[float] = None
@@ -79,6 +79,20 @@ class SessionLogResponse(BaseModel):
         from_attributes = True
 
 
+class HeatSlotUpsert(BaseModel):
+    temp: Optional[float] = None
+    heat: Optional[float] = None
+
+
+class HeatSlotResponse(BaseModel):
+    slot_index: int
+    temp: Optional[float]
+    heat: Optional[float]
+
+    class Config:
+        from_attributes = True
+
+
 class SessionListResponse(BaseModel):
     id: int
     date: date
@@ -108,3 +122,4 @@ class SessionDetailResponse(SessionListResponse):
     timer_offset_seconds: int = 0
     logs: List[SessionLogResponse] = []
     events: List[SessionEventResponse] = []
+    heat_slots: List[HeatSlotResponse] = []
