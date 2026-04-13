@@ -457,6 +457,7 @@ class RoastingSession(Base):
     recipe = relationship("BlendRecipe")
     logs = relationship("SessionLog", back_populates="session", cascade="all, delete-orphan")
     events = relationship("SessionEvent", back_populates="session", cascade="all, delete-orphan")
+    heat_slots = relationship("SessionHeatSlot", back_populates="session", cascade="all, delete-orphan")
 
 
 class SessionLog(Base):
@@ -490,4 +491,21 @@ class SessionEvent(Base):
     memo = Column(Text, default="")
 
     session = relationship("RoastingSession", back_populates="events")
+
+
+class SessionHeatSlot(Base):
+    """로스팅 화력/온도 슬롯 (시간 개념 없는 수동 기록)"""
+    __tablename__ = "session_heat_slots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("roasting_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    slot_index = Column(Integer, nullable=False)
+    temp = Column(Float, nullable=True)
+    heat = Column(Float, nullable=True)
+
+    session = relationship("RoastingSession", back_populates="heat_slots")
+
+    __table_args__ = (
+        UniqueConstraint('session_id', 'slot_index', name='uq_session_heat_slot'),
+    )
 
