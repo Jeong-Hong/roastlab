@@ -134,8 +134,14 @@ GET /api/roasting/sessions/{id}
 ### 4.4 프론트엔드 동작
 
 #### 초기 상태 — 세션 시작 / 재개
-- **새 세션**: 6개의 빈 슬롯 UI 렌더 (DB에 아무것도 없음).
-- **재개**: `GET /sessions/{id}` 로 불러온 `heat_slots` 로 복원. 저장된 슬롯이 6개 미만이면 뒤쪽에 빈 슬롯을 채워 **최소 6개 보장**. 6개 이상이면 있는 만큼 모두 렌더.
+- **새 세션**: slot_index 1~6 빈 슬롯 UI 렌더 (DB에 아무것도 없음).
+- **재개**: `GET /sessions/{id}` 로 불러온 `heat_slots` 로 복원. 렌더 규칙:
+  - **상시 슬롯** slot_index 1~6은 항상 렌더 — 저장된 값이 있으면 채우고, 없으면 빈 행.
+  - **추가 슬롯** slot_index ≥ 7은 저장된 것만 렌더 (오름차순, gap 허용).
+  - 예: 저장된 slot_index=[1,2] → 1~6 렌더 (#3~6 빈 행)
+  - 예: 저장된 slot_index=[1,2,3,8] → 1~6 렌더 (#4~6 빈 행) + #8 렌더 = 총 7행
+  - 예: 저장된 없음 → 1~6 빈 행
+- **행 "#" 컬럼에는 slot_index 그대로 표시** (재정렬 없음).
 
 #### 입력 & 자동 저장
 - 각 슬롯에 `<input type="number" step="0.1">` 2개 (온도, 화력).
@@ -145,11 +151,19 @@ GET /api/roasting/sessions/{id}
 - **실패 시**: 토스트로 에러 메시지 표시. 재시도는 사용자가 다시 입력하면 됨.
 
 #### 슬롯 추가 / 삭제 버튼
-- **`+ 추가`**: 클릭 시 UI에 슬롯 1개 추가 (slot_index = 현재 최대 + 1). DB에는 값을 채워야 실제 저장됨.
-- **`-` 삭제**: 각 슬롯 행 끝에 표시 (단, 처음 6개는 제외 — 최소 6개 유지). 클릭 시:
-  - 해당 슬롯 UI 제거
-  - DB에 값이 있었다면 `DELETE /heat-slots/{slot_index}` 호출
-  - 주의: 삭제 후 slot_index 재정렬은 하지 않음 (UI 상 "빈 번호"처럼 보일 수 있음). 구현 단순성을 위해 slot_index는 **고정**. 예: 7, 8, 9 중 8을 삭제하면 7, 9만 남음. 기록 상세에서도 동일.
+규칙을 단순하게:
+- **slot_index 1~6은 "상시 슬롯"** — UI에 항상 존재. 삭제 버튼 없음. 빈 값이어도 빈 행으로 렌더.
+- **slot_index 7 이상은 "추가 슬롯"** — `+ 추가` 버튼으로 만들어지고, 행 끝에 `-` 삭제 버튼 있음.
+
+**`+ 추가`** 동작:
+- 새 slot_index = `현재 렌더된 행들의 최대 slot_index + 1` (렌더된 행이 1~6뿐이면 다음은 7)
+- UI에만 추가됨 — DB에는 값이 채워져야 실제 INSERT 발생.
+
+**`-` 삭제** 동작:
+- 해당 슬롯 행을 UI에서 제거
+- DB에 값이 있었다면 `DELETE /heat-slots/{slot_index}` 호출
+- 삭제 후 다른 slot_index 재정렬하지 않음 — gap 허용
+- 예: 렌더된 행 1~8에서 #7 삭제 → 1~6, 8 렌더. "+ 추가" 누르면 새 행은 #9.
 
 #### HEAT_CHANGE 관련 코드 정리 (프론트)
 다음 제거:
@@ -158,6 +172,10 @@ GET /api/roasting/sessions/{id}
 - 화력변경 모달 DOM — HTML
 - 이벤트 편집 모달(`rstOpenEventEditModal`)의 HEAT_CHANGE 분기 제거 (`valueGroup` 관련 코드)
 - `rstEditEventValue`, `rstEditEventValueGroup` DOM
+
+**엣지 케이스 방어**: 배포 이전에 생성되어 HEAT_CHANGE 이벤트를 가진 세션을 사용자가 **재개**할 경우, 라이브 화면의 이벤트 로그에 HEAT_CHANGE 이벤트가 나타나서는 안 됨 (클릭 시 편집 모달이 HEAT_CHANGE 분기를 모르므로 저장 시 값 손상 위험). 해결:
+- `_refreshEventLog()` 가 이벤트 리스트를 렌더할 때 `event_type === 'HEAT_CHANGE'` 는 필터링하여 렌더하지 않음.
+- 단, 기록 탭 상세 화면에서는 그대로 렌더 (읽기 전용이므로 안전).
 
 #### HEAT_CHANGE 관련 코드 정리 (백엔드)
 - `SessionEventCreate.event_type` 정규식: `^(TP|HEAT_CHANGE|FIRST_CRACK|END)$` → `^(TP|FIRST_CRACK|END)$`
