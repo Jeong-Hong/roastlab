@@ -75,6 +75,23 @@ def _ensure_columns():
             cursor.execute("ALTER TABLE roasting_sessions ADD COLUMN weather_humidity REAL")
             conn.commit()
 
+    # session_heat_slots 테이블 생성 (신규)
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='session_heat_slots'")
+    if not cursor.fetchone():
+        cursor.execute("""
+            CREATE TABLE session_heat_slots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                slot_index INTEGER NOT NULL,
+                temp REAL,
+                heat REAL,
+                UNIQUE(session_id, slot_index),
+                FOREIGN KEY(session_id) REFERENCES roasting_sessions(id) ON DELETE CASCADE
+            )
+        """)
+        cursor.execute("CREATE INDEX idx_session_heat_slots_session_id ON session_heat_slots(session_id)")
+        conn.commit()
+
     conn.close()
 
 _ensure_columns()
