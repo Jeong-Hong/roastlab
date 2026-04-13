@@ -11,6 +11,8 @@ let _rstPrevLogs = [];
 let _rstPrevEvents = [];
 let _rstLastSettings = null; // 연속 배치용
 let _rstLastHighlightMin = -1;
+let _rstFocusBeforeModal = null;
+let _rstWeatherInterval = null;
 
 async function loadRoastingTab() {
     // 담당자 자동완성 로드
@@ -68,8 +70,8 @@ async function loadRoastingTab() {
     // 진행중 세션 감지
     if (!_rstSessionId) {
         try {
-            const active = await api('/api/roasting/sessions?confirmed=false');
-            const inProgress = (active || []).filter(s => !s.ended_at);
+            const res = await api('/api/roasting/sessions?confirmed=false&limit=100');
+            const inProgress = (res.items || []).filter(s => !s.ended_at);
             if (inProgress.length > 0) {
                 const s = inProgress[0];
                 if (confirm(`\uC9C4\uD589\uC911\uC778 \uC138\uC158\uC774 \uC788\uC2B5\uB2C8\uB2E4.\n${s.recipe_name} (${s.roaster_name})\n\uC774\uC5B4\uD558\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?`)) {
@@ -195,13 +197,19 @@ async function startRoastingSession(e) {
         _rstFirstCrackTime = null;
         _rstLastHighlightMin = -1;
 
-        // 디벨롭 타임 UI 리셋
+        // 디벨롭 타임 / DTR UI 리셋
         document.getElementById('rstDevTimeWrap').style.display = 'none';
         document.getElementById('rstDevTime').textContent = '00:00';
+        document.getElementById('rstDtrWrap').style.display = 'none';
+        document.getElementById('rstDtr').textContent = '0%';
 
         // 현재 온도/RoR 초기화
         document.getElementById('rstCurrentTemp').textContent = '-';
         document.getElementById('rstCurrentRor').textContent = '-';
+
+        // BBP/DC 표시
+        document.getElementById('rstCurrentBbp').textContent = body.bbp ? `${body.bbp}℃` : '-';
+        document.getElementById('rstCurrentDc').textContent = body.dc ? `${body.dc}℃` : '-';
 
         // 세션 이름 표시
         const recipeName = document.getElementById('rstRecipe').options[document.getElementById('rstRecipe').selectedIndex].text;
@@ -235,6 +243,7 @@ async function startRoastingSession(e) {
         // 뷰 전환
         _showView('active');
         showToast('로스팅 시작');
+        _rstStartWeather();
     } catch (e) {}
 }
 
@@ -245,11 +254,14 @@ function _startTimer() {
         const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
         document.getElementById('rstTimer').textContent = _fmtTime(elapsed);
 
-        // 디벨롭 타임
+        // 디벨롭 타임 + DTR
         if (_rstFirstCrackTime != null) {
             document.getElementById('rstDevTimeWrap').style.display = '';
+            document.getElementById('rstDtrWrap').style.display = '';
             const dev = elapsed - _rstFirstCrackTime;
             document.getElementById('rstDevTime').textContent = _fmtTime(dev);
+            const dtr = elapsed > 0 ? ((dev / elapsed) * 100).toFixed(1) : 0;
+            document.getElementById('rstDtr').textContent = `${dtr}%`;
         }
 
         // 현�� 분 행 하이라이트
@@ -274,6 +286,31 @@ function _startTimer() {
             if (activeRow) activeRow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
     }, 1000);
+}
+
+// ── 외부 온습도 ──
+async function _rstLoadWeather() {
+    try {
+        const data = await api('/api/weather/');
+        document.getElementById('rstWeatherTemp').textContent = data.temp != null ? `${data.temp}℃` : '-';
+        document.getElementById('rstWeatherHumidity').textContent = data.humidity != null ? `${data.humidity}%` : '-';
+    } catch (e) {
+        document.getElementById('rstWeatherTemp').textContent = '-';
+        document.getElementById('rstWeatherHumidity').textContent = '-';
+    }
+}
+
+function _rstStartWeather() {
+    _rstLoadWeather();
+    if (_rstWeatherInterval) clearInterval(_rstWeatherInterval);
+    _rstWeatherInterval = setInterval(_rstLoadWeather, 600000); // 10분
+}
+
+function _rstStopWeather() {
+    if (_rstWeatherInterval) {
+        clearInterval(_rstWeatherInterval);
+        _rstWeatherInterval = null;
+    }
 }
 
 function _fmtTime(totalSec) {
@@ -357,14 +394,15 @@ function _rstKeyHandler(e) {
     const isModalInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !isTempInput;
     if (isModalInput) return;
 
-    // 온도 입력칸에서 T/F/K/E 누르면 단축키로 처리
+    // 온도 입력칸에서 T/F/C/E 누르면 단축키로 처리
     const key = e.key.toUpperCase();
-    if (['T', 'F', 'K', 'E'].includes(key)) {
+    if (['T', 'F', 'C', 'E'].includes(key)) {
         e.preventDefault();
+        if (isTempInput) _rstFocusBeforeModal = e.target;
         switch (key) {
             case 'T': rstTriggerEvent('TP'); break;
             case 'F': rstOpenHeatChangeModal(); break;
-            case 'K': rstTriggerEvent('FIRST_CRACK'); break;
+            case 'C': rstTriggerEvent('FIRST_CRACK'); break;
             case 'E': rstOpenEndModal(); break;
         }
         return;
@@ -392,12 +430,12 @@ async function rstConfirmTp() {
     const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
     const temp = parseFloat(document.getElementById('rstTpTemp').value) || null;
     try {
-        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+        const res = await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
             method: 'POST',
             body: JSON.stringify({ event_type: 'TP', elapsed_seconds: elapsed, temp: temp, memo: '' }),
         });
         closeModal();
-        _addEventToLog('TP', elapsed, temp, null);
+        _addEventToLog('TP', elapsed, temp, null, res.id);
         showToast('TP \uAE30\uB85D');
     } catch (e) {}
 }
@@ -408,15 +446,54 @@ async function rstConfirmCrack() {
     const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
     const temp = parseFloat(document.getElementById('rstCrackTemp').value) || null;
     try {
-        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+        const res = await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
             method: 'POST',
             body: JSON.stringify({ event_type: 'FIRST_CRACK', elapsed_seconds: elapsed, temp: temp, memo: '' }),
         });
         _rstFirstCrackTime = elapsed;
         closeModal();
-        _addEventToLog('FIRST_CRACK', elapsed, temp, null);
+        _addEventToLog('FIRST_CRACK', elapsed, temp, null, res.id);
         showToast('1\uCC28\uD06C\uB799 \uAE30\uB85D');
     } catch (e) {}
+}
+
+// ── 타이머 오프셋 조절 모달 ──
+function rstOpenOffsetModal() {
+    if (!_rstSessionId) return;
+    const elapsed = Math.floor((Date.now() - _rstStartTime) / 1000);
+    document.getElementById('rstOffsetCurrent').textContent = _fmtTime(elapsed);
+    document.getElementById('rstOffsetNew').value = _fmtTime(elapsed);
+    document.getElementById('modalOverlay').classList.add('active');
+    document.getElementById('rstOffsetModal').classList.add('active');
+    setTimeout(() => {
+        const input = document.getElementById('rstOffsetNew');
+        input.focus();
+        input.select();
+    }, 50);
+}
+
+async function rstConfirmOffset() {
+    const newTime = _parseTimeInput(document.getElementById('rstOffsetNew').value);
+    if (isNaN(newTime) || newTime < 0) { showToast('올바른 시간을 입력하세요', 'error'); return; }
+    _rstStartTime = Date.now() - (newTime * 1000);
+
+    // 서버에 오프셋 저장 (세션 재개 시 복원되도록)
+    // 재개 공식: elapsed = (now - started_at)/1000 + offset
+    // 따라서: offset = newTime - (now - started_at)/1000
+    if (_rstSessionId) {
+        try {
+            const s = await api(`/api/roasting/sessions/${_rstSessionId}`);
+            const realElapsed = (Date.now() - new Date(s.started_at).getTime()) / 1000;
+            const newOffset = Math.round(newTime - realElapsed);
+            await api(`/api/roasting/sessions/${_rstSessionId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ timer_offset_seconds: newOffset }),
+            });
+        } catch (e) {}
+    }
+
+    closeModal();
+    showToast(`타이머 ${_fmtTime(newTime)}으로 조절`);
 }
 
 // ── 화력 변경 모달 ──
@@ -435,12 +512,12 @@ async function rstConfirmHeatChange() {
     const temp = parseFloat(document.getElementById('rstHeatTemp').value) || null;
     const value = parseFloat(document.getElementById('rstHeatValue').value) || null;
     try {
-        await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
+        const res = await api(`/api/roasting/sessions/${_rstSessionId}/events`, {
             method: 'POST',
             body: JSON.stringify({ event_type: 'HEAT_CHANGE', elapsed_seconds: elapsed, temp: temp, value: value, memo: '' }),
         });
         closeModal();
-        _addEventToLog('HEAT_CHANGE', elapsed, temp, value);
+        _addEventToLog('HEAT_CHANGE', elapsed, temp, value, res.id);
         showToast('\uD654\uB825 \uBCC0\uACBD \uAE30\uB85D');
     } catch (e) {}
 }
@@ -495,6 +572,7 @@ async function rstConfirmEnd() {
             clearInterval(_rstTimerInterval);
             _rstTimerInterval = null;
         }
+        _rstStopWeather();
 
         // 완료 정보
         const recipeName = document.getElementById('rstSessionName').textContent;
@@ -523,7 +601,7 @@ async function rstSaveMemo() {
 }
 
 // ── 이벤트 로그 UI ──
-function _addEventToLog(type, elapsed, temp, value) {
+function _addEventToLog(type, elapsed, temp, value, eventId) {
     const el = document.getElementById('rstEventLog');
     // 빈 상태 메시지 제거
     const emptyMsg = el.querySelector('div[style*="text-align:center"]');
@@ -534,15 +612,114 @@ function _addEventToLog(type, elapsed, temp, value) {
     const label = _eventLabel(type);
     const extra = value != null ? ` (\uD654\uB825:${value})` : '';
     const tempStr = temp != null ? `${temp}\u2103` : '';
+    const timeStr = type === 'HEAT_CHANGE' ? '' : `<span style="color:var(--text-secondary);font-weight:600">${_fmtTime(elapsed)}</span>`;
 
     const div = document.createElement('div');
-    div.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-light);font-size:12px';
+    div.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-light);font-size:12px;cursor:pointer';
+    div.dataset.eventId = eventId || '';
+    div.dataset.eventType = type;
+    div.dataset.elapsed = elapsed;
+    div.dataset.temp = temp != null ? temp : '';
+    div.dataset.value = value != null ? value : '';
+    div.onclick = function() { rstOpenEventEditModal(this); };
     div.innerHTML = `
         <span style="display:inline-block;padding:2px 8px;border-radius:12px;font-size:10px;font-weight:600;color:#fff;background:${color}">${label}</span>
-        <span style="color:var(--text-secondary);font-weight:600">${_fmtTime(elapsed)}</span>
+        ${timeStr}
         <span style="color:var(--text-muted)">${tempStr}${extra}</span>
     `;
     el.prepend(div);
+}
+
+function rstOpenEventEditModal(el) {
+    const eventId = el.dataset.eventId;
+    if (!eventId) return;
+    const type = el.dataset.eventType;
+    const elapsed = parseInt(el.dataset.elapsed) || 0;
+    const temp = el.dataset.temp;
+    const value = el.dataset.value;
+
+    document.getElementById('rstEditEventId').value = eventId;
+    document.getElementById('rstEditEventType').textContent = _eventLabel(type);
+    document.getElementById('rstEditEventTime').value = _fmtTime(elapsed);
+    document.getElementById('rstEditEventTemp').value = temp;
+
+    const valueGroup = document.getElementById('rstEditEventValueGroup');
+    const valueInput = document.getElementById('rstEditEventValue');
+    if (type === 'HEAT_CHANGE') {
+        valueGroup.style.display = '';
+        valueInput.value = value;
+    } else {
+        valueGroup.style.display = 'none';
+        valueInput.value = '';
+    }
+
+    const deleteBtn = document.getElementById('rstEditEventDeleteBtn');
+    deleteBtn.style.display = type === 'END' ? 'none' : '';
+
+    document.getElementById('modalOverlay').classList.add('active');
+    document.getElementById('rstEditEventModal').classList.add('active');
+    setTimeout(() => document.getElementById('rstEditEventTemp').focus(), 50);
+}
+
+async function rstConfirmEventEdit() {
+    const eventId = document.getElementById('rstEditEventId').value;
+    if (!eventId) return;
+    const elapsed = _parseTimeInput(document.getElementById('rstEditEventTime').value);
+    const temp = parseFloat(document.getElementById('rstEditEventTemp').value) || null;
+    const value = parseFloat(document.getElementById('rstEditEventValue').value) || null;
+
+    const body = {};
+    if (elapsed >= 0) body.elapsed_seconds = elapsed;
+    if (temp != null) body.temp = temp;
+    if (value != null) body.value = value;
+
+    try {
+        await api(`/api/roasting/events/${eventId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(body),
+        });
+        closeModal();
+        showToast('이벤트 수정 완료');
+        // 이벤트 로그 갱신
+        await _refreshEventLog();
+    } catch (e) {}
+}
+
+async function rstDeleteEvent() {
+    const eventId = document.getElementById('rstEditEventId').value;
+    if (!eventId) return;
+    if (!confirm('이 이벤트를 삭제하시겠습니까?')) return;
+    try {
+        await api(`/api/roasting/events/${eventId}`, { method: 'DELETE' });
+        closeModal();
+        showToast('이벤트 삭제 완료');
+        await _refreshEventLog();
+    } catch (e) {}
+}
+
+async function _refreshEventLog() {
+    if (!_rstSessionId) return;
+    try {
+        const s = await api(`/api/roasting/sessions/${_rstSessionId}`);
+        const el = document.getElementById('rstEventLog');
+        el.innerHTML = '';
+        _rstFirstCrackTime = null;
+        const events = (s.events || []).sort((a, b) => b.elapsed_seconds - a.elapsed_seconds);
+        events.forEach(e => {
+            _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value, e.id);
+            if (e.event_type === 'FIRST_CRACK') _rstFirstCrackTime = e.elapsed_seconds;
+        });
+        // 1차크랙이 없으면 디벨롭/DTR 숨김
+        if (_rstFirstCrackTime == null) {
+            document.getElementById('rstDevTimeWrap').style.display = 'none';
+            document.getElementById('rstDevTime').textContent = '00:00';
+            document.getElementById('rstDtrWrap').style.display = 'none';
+            document.getElementById('rstDtr').textContent = '0%';
+        }
+        if (events.length === 0) {
+            el.innerHTML = '<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:20px">\uC774\uBCA4\uD2B8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4</div>';
+        }
+    } catch (e) {}
 }
 
 function _eventLabel(type) {
@@ -605,6 +782,10 @@ async function rstResumeSession(sessionId) {
         document.getElementById('rstSessionName').textContent = s.recipe_name;
         document.getElementById('rstSessionRoaster').textContent = `(${s.roaster_name})`;
 
+        // BBP/DC 표시
+        document.getElementById('rstCurrentBbp').textContent = s.bbp ? `${s.bbp}℃` : '-';
+        document.getElementById('rstCurrentDc').textContent = s.dc ? `${s.dc}℃` : '-';
+
         // 배치 진행률
         _updateBatchProgress(s.roaster_id, s.recipe_id);
 
@@ -634,7 +815,7 @@ async function rstResumeSession(sessionId) {
         document.getElementById('rstEventLog').innerHTML = '';
         const events = (s.events || []).sort((a, b) => b.elapsed_seconds - a.elapsed_seconds);
         events.forEach(e => {
-            _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value);
+            _addEventToLog(e.event_type, e.elapsed_seconds, e.temp, e.value, e.id);
             if (e.event_type === 'FIRST_CRACK') {
                 _rstFirstCrackTime = e.elapsed_seconds;
             }
@@ -650,9 +831,10 @@ async function rstResumeSession(sessionId) {
             if (lastLog.ror != null) document.getElementById('rstCurrentRor').textContent = `${lastLog.ror > 0 ? '+' : ''}${lastLog.ror}`;
         }
 
-        // 디벨롭 타임 표시
+        // 디벨롭 타임 + DTR 표시
         if (_rstFirstCrackTime != null) {
             document.getElementById('rstDevTimeWrap').style.display = '';
+            document.getElementById('rstDtrWrap').style.display = '';
         }
 
         // 타이머 시작
@@ -666,6 +848,7 @@ async function rstResumeSession(sessionId) {
         document.addEventListener('keydown', _rstKeyHandler);
 
         showToast('\uC138\uC158 \uC774\uC5B4\uD558\uAE30');
+        _rstStartWeather();
     } catch (e) {
         showToast('\uC138\uC158 \uBCF5\uC6D0 \uC2E4\uD328', 'error');
     }
@@ -782,8 +965,8 @@ async function loadProductionDrafts() {
     const countEl = document.getElementById('prodDraftCount');
 
     try {
-        const drafts = await api('/api/roasting/sessions?confirmed=false');
-        const pending = (drafts || []).filter(d => d.ended_at);
+        const res = await api('/api/roasting/sessions?confirmed=false&limit=100');
+        const pending = (res.items || []).filter(d => d.ended_at);
 
         if (pending.length === 0) {
             section.style.display = 'none';
@@ -904,6 +1087,7 @@ async function confirmDraftGroup(ids) {
         showToast(`${ids.length}건 확정 완료`);
         loadProductionDrafts();
         rstLoadPlans();
+        if (typeof loadTodayProduction === 'function') loadTodayProduction();
     } catch (e) {}
 }
 
@@ -916,6 +1100,7 @@ async function confirmDraftSession(sessionId, force = false) {
         showToast('확정 완료');
         loadProductionDrafts();
         rstLoadPlans();
+        if (typeof loadTodayProduction === 'function') loadTodayProduction();
     } catch (e) {
         if (e.stockShortage) {
             const msg = e.shortages.map(s =>

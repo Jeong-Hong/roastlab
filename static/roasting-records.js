@@ -2,7 +2,29 @@
 // 로스팅 기록 조회
 // ============================================
 
-async function loadRoastingRecords() {
+let rstRecPage = 1;
+let rstRecInitialized = false;
+
+function _rstTodayLocal() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+async function loadRoastingRecords(page) {
+    if (page !== undefined) rstRecPage = page;
+    if (page === undefined && arguments.length === 0) rstRecPage = 1;
+
+    // 최초 진입 시 기본 필터를 '오늘'로 설정
+    if (!rstRecInitialized) {
+        const today = _rstTodayLocal();
+        document.getElementById('rstRecDateFrom').value = today;
+        document.getElementById('rstRecDateTo').value = today;
+        rstRecInitialized = true;
+    }
+
     const container = document.getElementById('rstRecordsTable');
     const empty = document.getElementById('rstRecordsEmpty');
 
@@ -19,27 +41,41 @@ async function loadRoastingRecords() {
         roasterSel.innerHTML = '<option value="">전체 로스터기</option>' +
             (roasters || []).map(r => `<option value="${r.id}" ${r.id == curRoaster ? 'selected' : ''}>${r.name}</option>`).join('');
 
-        let url = '/api/roasting/sessions?';
-        const params = [];
-        if (dateFrom) params.push(`date_from=${dateFrom}`);
-        if (dateTo) params.push(`date_to=${dateTo}`);
-        if (roasterId) params.push(`roaster_id=${roasterId}`);
-        url += params.join('&');
+        const offset = (rstRecPage - 1) * PAGE_SIZE;
+        let url = `/api/roasting/sessions?limit=${PAGE_SIZE}&offset=${offset}`;
+        if (dateFrom) url += `&date_from=${dateFrom}`;
+        if (dateTo) url += `&date_to=${dateTo}`;
+        if (roasterId) url += `&roaster_id=${roasterId}`;
 
-        const sessions = await api(url);
+        const result = await api(url);
+        const sessions = result.items || [];
+        const total = result.total || 0;
 
-        if (!sessions || sessions.length === 0) {
+        if (sessions.length === 0) {
             container.innerHTML = '';
+            const today = _rstTodayLocal();
+            if (dateFrom === today && dateTo === today && !roasterId) {
+                empty.innerHTML = '오늘의 로스팅 기록이 없습니다.<br><span style="font-size:12px;color:var(--text-muted)">과거 기록을 보려면 날짜 필터를 조정하거나 <button class="btn btn-sm" style="margin-left:4px" onclick="rstRecShowAll()">전체 보기</button></span>';
+            } else if (dateFrom || dateTo || roasterId) {
+                empty.innerHTML = '해당 조건의 로스팅 기록이 없습니다.<br><span style="font-size:12px;color:var(--text-muted)">필터를 조정해 보세요</span>';
+            } else {
+                empty.textContent = '로스팅 기록이 없습니다';
+            }
             empty.style.display = 'block';
+            renderPagination('rstRecPagination', total, rstRecPage, loadRoastingRecords);
             return;
         }
         empty.style.display = 'none';
+
+        // 서버에서 이미 "날짜 내림차순 + 같은 날 내 배치 오름차순"으로 정렬되어 옴
+        const sorted = sessions;
 
         container.innerHTML = `
             <div class="card" style="padding:0;overflow:visible">
                 <table class="data-table" style="margin:0;border-radius:0;width:100%">
                     <thead><tr>
                         <th style="padding:10px 14px">\uB0A0\uC9DC</th>
+                        <th style="text-align:center;padding:10px 14px">\uBC30\uCE58</th>
                         <th style="padding:10px 14px">\uB85C\uC2A4\uD130\uAE30</th>
                         <th style="padding:10px 14px">\uC81C\uD488\uBA85</th>
                         <th style="text-align:center;padding:10px 14px">\uC2DC\uC791\uC2DC\uAC04</th>
@@ -50,7 +86,8 @@ async function loadRoastingRecords() {
                         <th style="text-align:center;padding:10px 14px">\uC0C1\uD0DC</th>
                         <th style="width:60px"></th>
                     </tr></thead>
-                    <tbody>${sessions.map(s => {
+                    <tbody>${sorted.map(s => {
+                        const batchNum = s.batch_number != null ? s.batch_number : '-';
                         const duration = s.ended_at && s.started_at
                             ? _calcDuration(s.started_at, s.ended_at)
                             : (s.ended_at ? '-' : '<span style="color:#fb923c">\uC9C4\uD589\uC911</span>');
@@ -60,8 +97,9 @@ async function loadRoastingRecords() {
                                 ? '<span style="padding:2px 8px;border-radius:12px;font-size:10px;background:rgba(251,191,36,0.15);color:#fbbf24">\uB300\uAE30</span>'
                                 : '<span style="padding:2px 8px;border-radius:12px;font-size:10px;background:rgba(251,146,60,0.15);color:#fb923c">\uC9C4\uD589</span>';
                         const startTime = s.started_at ? new Date(s.started_at).toLocaleTimeString('ko-KR', {hour:'2-digit',minute:'2-digit'}) : '-';
-                        return `<tr style="cursor:pointer" onclick="loadRstRecordDetail(${s.id})">
+                        return `<tr id="rstRow_${s.id}" style="cursor:pointer" onclick="loadRstRecordDetail(${s.id})">
                             <td style="padding:10px 14px;font-weight:500">${s.date}</td>
+                            <td style="text-align:center;padding:10px 14px;font-weight:700;color:var(--text-secondary)">#${batchNum}</td>
                             <td style="padding:10px 14px">${s.roaster_name}</td>
                             <td style="padding:10px 14px">${s.recipe_name}</td>
                             <td style="text-align:center;padding:10px 14px;font-family:monospace">${startTime}</td>
@@ -79,6 +117,7 @@ async function loadRoastingRecords() {
                 </table>
             </div>`;
 
+        renderPagination('rstRecPagination', total, rstRecPage, loadRoastingRecords);
     } catch (e) {}
 }
 
@@ -93,6 +132,17 @@ function _calcDuration(startStr, endStr) {
 }
 
 async function loadRstRecordDetail(id) {
+    // 선택 행 하이라이트
+    document.querySelectorAll('#rstRecordsTable tr[id^="rstRow_"]').forEach(tr => {
+        tr.style.background = '';
+        tr.style.boxShadow = '';
+    });
+    const activeRow = document.getElementById(`rstRow_${id}`);
+    if (activeRow) {
+        activeRow.style.background = 'rgba(251,146,60,0.10)';
+        activeRow.style.boxShadow = 'inset 3px 0 0 #fb923c';
+    }
+
     try {
         const s = await api(`/api/roasting/sessions/${id}`);
         const card = document.getElementById('rstRecordDetail');
@@ -131,6 +181,8 @@ async function loadRstRecordDetail(id) {
             { label: '\uB514\uBCA8\uB86D', value: devTime, color: '#a78bfa' },
         ];
         if (s.input_temp != null) metrics.push({ label: '\uD22C\uC785\uC628\uB3C4', value: s.input_temp + '\u2103', color: '#fb923c' });
+        if (s.weather_temp != null) metrics.push({ label: '\uC678\uBD80\uC628\uB3C4', value: s.weather_temp + '\u2103', color: '#06b6d4' });
+        if (s.weather_humidity != null) metrics.push({ label: '\uC2B5\uB3C4', value: s.weather_humidity + '%', color: '#0ea5e9' });
 
         html += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:20px">
             ${metrics.map(m => `
@@ -162,25 +214,32 @@ async function loadRstRecordDetail(id) {
 
         // ── \uBA54\uBAA8 ──
         if (s.memo) {
-            html += `<div style="padding:14px 18px;border-radius:var(--radius-md);border-left:3px solid var(--gold);background:var(--gold-alpha-06);margin-bottom:16px">
-                <div style="font-size:13px;color:var(--text-secondary);line-height:1.6;font-style:italic">${s.memo}</div>
+            html += `<div style="padding:16px 20px;border-radius:var(--radius-md);border-left:4px solid #ef4444;background:rgba(239,68,68,0.08);margin-bottom:16px">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+                    <span style="font-size:16px">&#9888;</span>
+                    <span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:#ef4444">특이사항</span>
+                </div>
+                <div style="font-size:15px;font-weight:600;color:var(--text-primary);line-height:1.7">${s.memo}</div>
             </div>`;
         }
 
         // ── \uC774\uBCA4\uD2B8 \uD0C0\uC784\uB77C\uC778 ──
         if (s.events && s.events.length > 0) {
-            const colors = { TP: '#60a5fa', HEAT_CHANGE: '#fb923c', FIRST_CRACK: '#f472b6', END: '#ef4444' };
-            const labels = { TP: 'TP', HEAT_CHANGE: '\uD654\uB825\uBCC0\uACBD', FIRST_CRACK: '1\uCC28\uD06C\uB799', END: '\uC885\uB8CC' };
+            const colors = { CHARGE: '#22d3ee', TP: '#60a5fa', HEAT_CHANGE: '#fb923c', FIRST_CRACK: '#f472b6', END: '#ef4444' };
+            const labels = { CHARGE: '\uD22C\uC785', TP: 'TP', HEAT_CHANGE: '\uD654\uB825\uBCC0\uACBD', FIRST_CRACK: '1\uCC28\uD06C\uB799', END: '\uC885\uB8CC' };
+            // 투입 이벤트를 맨 앞에 추가
+            const chargeEvent = { event_type: 'CHARGE', elapsed_seconds: 0, temp: s.input_temp, value: null };
+            const allEvents = [chargeEvent, ...s.events];
             html += `<div style="padding:16px 18px;border-radius:var(--radius-md);background:var(--bg-elevated);border:1px solid var(--border);margin-bottom:16px">
                 <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.8px;color:var(--text-muted);margin-bottom:14px">\uC774\uBCA4\uD2B8 \uD0C0\uC784\uB77C\uC778</div>
                 <div style="position:relative;display:flex;align-items:flex-start;gap:0;padding-left:0">
-                    ${s.events.map((e, i) => {
+                    ${allEvents.map((e, i) => {
                         const m = Math.floor(e.elapsed_seconds / 60);
                         const sec = e.elapsed_seconds % 60;
                         const time = `${m}:${String(sec).padStart(2, '0')}`;
                         const color = colors[e.event_type] || 'var(--text-muted)';
                         const extra = e.value != null ? `<div style="font-size:10px;color:var(--text-muted)">\uD654\uB825 ${e.value}</div>` : '';
-                        const connector = i < s.events.length - 1
+                        const connector = i < allEvents.length - 1
                             ? `<div style="flex:1;height:2px;background:var(--border);margin-top:8px;min-width:16px"></div>`
                             : '';
                         return `<div style="display:flex;align-items:flex-start;flex:1;min-width:0">
@@ -258,6 +317,14 @@ function rstGoResume(sessionId) {
 }
 
 function rstResetFilters() {
+    const today = _rstTodayLocal();
+    document.getElementById('rstRecDateFrom').value = today;
+    document.getElementById('rstRecDateTo').value = today;
+    document.getElementById('rstRecRoaster').value = '';
+    loadRoastingRecords();
+}
+
+function rstRecShowAll() {
     document.getElementById('rstRecDateFrom').value = '';
     document.getElementById('rstRecDateTo').value = '';
     document.getElementById('rstRecRoaster').value = '';

@@ -7,6 +7,7 @@ from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from database import get_db
@@ -27,9 +28,11 @@ from schemas.roasting import (
     OperatorResponse,
     SessionCreate,
     SessionEventCreate,
+    SessionEventUpdate,
     SessionLogCreate,
     SessionUpdate,
 )
+from routers.weather import fetch_weather_sync
 from stock_calc import calc_cumulative_stock
 from utils import check_closing_lock
 
@@ -78,25 +81,65 @@ def list_sessions(
     date_to: date_type = Query(None),
     roaster_id: int = Query(None),
     confirmed: bool = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    q = db.query(RoastingSession).options(
-        joinedload(RoastingSession.operator),
-        joinedload(RoastingSession.roaster),
-        joinedload(RoastingSession.recipe),
-        joinedload(RoastingSession.events),
-    )
+    filters = []
     if date_from:
-        q = q.filter(RoastingSession.date >= date_from)
+        filters.append(RoastingSession.date >= date_from)
     if date_to:
-        q = q.filter(RoastingSession.date <= date_to)
+        filters.append(RoastingSession.date <= date_to)
     if roaster_id:
-        q = q.filter(RoastingSession.roaster_id == roaster_id)
+        filters.append(RoastingSession.roaster_id == roaster_id)
     if confirmed is not None:
-        q = q.filter(RoastingSession.is_confirmed == confirmed)
+        filters.append(RoastingSession.is_confirmed == confirmed)
 
-    sessions = q.order_by(RoastingSession.started_at.desc()).all()
-    return [_session_to_list(s) for s in sessions]
+    total = db.query(func.count(RoastingSession.id)).filter(*filters).scalar() or 0
+
+    page_sessions = (
+        db.query(RoastingSession)
+        .options(
+            joinedload(RoastingSession.operator),
+            joinedload(RoastingSession.roaster),
+            joinedload(RoastingSession.recipe),
+            joinedload(RoastingSession.events),
+        )
+        .filter(*filters)
+        .order_by(
+            RoastingSession.date.desc(),
+            RoastingSession.started_at.asc(),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+
+    batch_map: dict[int, int] = {}
+    page_ids = [s.id for s in page_sessions]
+    if page_ids:
+        ranked = (
+            db.query(
+                RoastingSession.id.label("sid"),
+                func.row_number()
+                .over(
+                    partition_by=[RoastingSession.date, RoastingSession.roaster_id],
+                    order_by=RoastingSession.started_at.asc(),
+                )
+                .label("batch_number"),
+            ).cte("ranked_sessions")
+        )
+        batch_rows = (
+            db.query(ranked.c.sid, ranked.c.batch_number)
+            .filter(ranked.c.sid.in_(page_ids))
+            .all()
+        )
+        batch_map = {row.sid: row.batch_number for row in batch_rows}
+
+    items = [
+        _session_to_list(s, batch_number=batch_map.get(s.id)) for s in page_sessions
+    ]
+    return {"items": items, "total": total}
 
 
 @router.post("/sessions", summary="세션 생성")
@@ -113,6 +156,11 @@ def create_session(data: SessionCreate, db: Session = Depends(get_db)):
     operator = _get_or_create_operator(data.operator_name, db)
     now = datetime.now(KST)
 
+    # 외부 온습도 (캐시 우선, 없으면 API 직접 호출)
+    weather = fetch_weather_sync()
+    w_temp = weather.get("temp")
+    w_humidity = weather.get("humidity")
+
     session = RoastingSession(
         date=now.date(),
         operator_id=operator.id,
@@ -125,6 +173,8 @@ def create_session(data: SessionCreate, db: Session = Depends(get_db)):
         start_heat=data.start_heat,
         bbp=data.bbp,
         dc=data.dc,
+        weather_temp=w_temp,
+        weather_humidity=w_humidity,
         in_weight=data.in_weight,
         timer_offset_seconds=data.timer_offset_seconds,
         memo=data.memo,
@@ -158,6 +208,8 @@ def update_session(session_id: int, data: SessionUpdate, db: Session = Depends(g
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     if data.memo is not None:
         session.memo = data.memo
+    if data.timer_offset_seconds is not None:
+        session.timer_offset_seconds = data.timer_offset_seconds
     db.commit()
     return {"message": "수정 완료"}
 
@@ -289,7 +341,64 @@ def record_event(session_id: int, data: SessionEventCreate, db: Session = Depend
 
     db.commit()
     logger.info(f"[로스팅] 이벤트 #{session_id} {data.event_type} at {data.elapsed_seconds}s")
-    return {"message": f"{data.event_type} 이벤트 기록 완료"}
+    return {"id": event.id, "message": f"{data.event_type} 이벤트 기록 완료"}
+
+
+@router.patch("/events/{event_id}", summary="이벤트 수정")
+def update_event(event_id: int, data: SessionEventUpdate, db: Session = Depends(get_db)):
+    event = db.query(SessionEvent).filter(SessionEvent.id == event_id).first()
+    if not event:
+        raise HTTPException(404, "이벤트를 찾을 수 없습니다")
+    session = db.query(RoastingSession).filter(RoastingSession.id == event.session_id).first()
+    if session and session.is_confirmed:
+        raise HTTPException(400, "확정된 세션의 이벤트는 수정할 수 없습니다")
+
+    if data.elapsed_seconds is not None:
+        event.elapsed_seconds = data.elapsed_seconds
+    if data.temp is not None:
+        event.temp = data.temp
+    if data.value is not None:
+        event.value = data.value
+
+    # FIRST_CRACK 또는 END 수정 시 develop_time 재계산
+    if event.event_type in ("FIRST_CRACK", "END") and session:
+        crack_evt = db.query(SessionEvent).filter(
+            SessionEvent.session_id == session.id,
+            SessionEvent.event_type == "FIRST_CRACK",
+        ).first()
+        end_evt = db.query(SessionEvent).filter(
+            SessionEvent.session_id == session.id,
+            SessionEvent.event_type == "END",
+        ).first()
+        if crack_evt and end_evt:
+            session.develop_time = end_evt.elapsed_seconds - crack_evt.elapsed_seconds
+        else:
+            session.develop_time = None
+
+    db.commit()
+    logger.info(f"[로스팅] 이벤트 수정 #{event_id}")
+    return {"message": "이벤트 수정 완료"}
+
+
+@router.delete("/events/{event_id}", summary="이벤트 삭제")
+def delete_event(event_id: int, db: Session = Depends(get_db)):
+    event = db.query(SessionEvent).filter(SessionEvent.id == event_id).first()
+    if not event:
+        raise HTTPException(404, "이벤트를 찾을 수 없습니다")
+    session = db.query(RoastingSession).filter(RoastingSession.id == event.session_id).first()
+    if session and session.is_confirmed:
+        raise HTTPException(400, "확정된 세션의 이벤트는 삭제할 수 없습니다")
+    if event.event_type == "END":
+        raise HTTPException(400, "종료 이벤트는 삭제할 수 없습니다")
+
+    # FIRST_CRACK 삭제 시 develop_time 초기화
+    if event.event_type == "FIRST_CRACK" and session:
+        session.develop_time = None
+
+    db.delete(event)
+    db.commit()
+    logger.info(f"[로스팅] 이벤트 삭제 #{event_id}")
+    return {"message": "이벤트 삭제 완료"}
 
 
 # ── 가입력 확정 → ProductionLog 생성 ──
@@ -482,7 +591,7 @@ def reset_roasting_data(db: Session = Depends(get_db)):
 
 # ── 헬퍼 ──
 
-def _session_to_list(s: RoastingSession) -> dict:
+def _session_to_list(s: RoastingSession, batch_number: int | None = None) -> dict:
     # 배출온도: END 이벤트의 temp
     end_temp = None
     if s.events:
@@ -503,6 +612,7 @@ def _session_to_list(s: RoastingSession) -> dict:
         "develop_time": s.develop_time,
         "is_confirmed": s.is_confirmed,
         "memo": s.memo or "",
+        "batch_number": batch_number,
     }
 
 
@@ -515,6 +625,8 @@ def _session_to_detail(s: RoastingSession) -> dict:
         "start_heat": s.start_heat,
         "bbp": s.bbp,
         "dc": s.dc,
+        "weather_temp": s.weather_temp,
+        "weather_humidity": s.weather_humidity,
         "timer_offset_seconds": s.timer_offset_seconds,
         "logs": sorted(
             [{"id": l.id, "elapsed_seconds": l.elapsed_seconds, "temp": l.temp, "ror": l.ror, "heat_input": l.heat_input} for l in s.logs],

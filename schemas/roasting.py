@@ -33,6 +33,7 @@ class SessionCreate(BaseModel):
 
 class SessionUpdate(BaseModel):
     memo: Optional[str] = None
+    timer_offset_seconds: Optional[int] = None
 
 
 class SessionLogCreate(BaseModel):
@@ -47,6 +48,12 @@ class SessionEventCreate(BaseModel):
     temp: Optional[float] = None
     value: Optional[float] = None
     memo: str = ""
+
+
+class SessionEventUpdate(BaseModel):
+    elapsed_seconds: Optional[int] = None
+    temp: Optional[float] = None
+    value: Optional[float] = None
 
 
 class SessionEventResponse(BaseModel):
@@ -85,6 +92,7 @@ class SessionListResponse(BaseModel):
     develop_time: Optional[int]
     is_confirmed: bool
     memo: str = ""
+    batch_number: Optional[int] = None
 
     class Config:
         from_attributes = True

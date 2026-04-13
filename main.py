@@ -63,6 +63,18 @@ def _ensure_columns():
             cursor.execute("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN DEFAULT 0")
             conn.commit()
 
+    # roasting_sessions.weather_temp / weather_humidity
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='roasting_sessions'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(roasting_sessions)")
+        rs_cols = [col[1] for col in cursor.fetchall()]
+        if 'weather_temp' not in rs_cols:
+            cursor.execute("ALTER TABLE roasting_sessions ADD COLUMN weather_temp REAL")
+            conn.commit()
+        if 'weather_humidity' not in rs_cols:
+            cursor.execute("ALTER TABLE roasting_sessions ADD COLUMN weather_humidity REAL")
+            conn.commit()
+
     conn.close()
 
 _ensure_columns()
@@ -94,6 +106,7 @@ from routers import (
     suppliers,
     ticker,
     todos,
+    weather,
 )
 
 logger = logging.getLogger("roastlab")
@@ -295,6 +308,7 @@ app.include_router(simulation.router, prefix="/api/simulation", tags=["R&D 시�
 app.include_router(roasting.router, prefix="/api/roasting", tags=["로스팅"])
 app.include_router(dashboard.router, prefix="/api/dashboard", tags=["대시보드"])
 app.include_router(ticker.router, prefix="/api/dashboard", tags=["대시보드"])
+app.include_router(weather.router, prefix="/api/weather", tags=["날씨"])
 app.include_router(audit_log.router, prefix="/api/audit-log", tags=["변경 이력"])
 app.include_router(consumption_analysis.router, prefix="/api/consumption-analysis", tags=["소비 분석"])
 app.include_router(cost_analysis.router, prefix="/api/cost-analysis", tags=["원가 관리"])
