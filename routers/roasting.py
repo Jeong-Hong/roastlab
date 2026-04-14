@@ -6,7 +6,7 @@ import logging
 from datetime import date as date_type
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
@@ -529,7 +529,7 @@ def get_plans(plan_date: date_type = Query(None), db: Session = Depends(get_db))
     plans = db.query(RoastingPlan).options(
         joinedload(RoastingPlan.roaster),
         joinedload(RoastingPlan.recipe),
-    ).filter(RoastingPlan.date == d).order_by(RoastingPlan.sort_order).all()
+    ).filter(RoastingPlan.date == d).order_by(RoastingPlan.sort_order, RoastingPlan.id).all()
     return [{
         "id": p.id,
         "date": str(p.date),
@@ -560,11 +560,43 @@ def add_plan(
         existing.batch_count = batch_count
         db.commit()
         return {"id": existing.id, "message": "계획 업데이트"}
-    plan = RoastingPlan(date=d, roaster_id=roaster_id, recipe_id=recipe_id, batch_count=batch_count)
+    # 새 계획은 당일 계획 맨 끝에 배치
+    max_order = db.query(func.max(RoastingPlan.sort_order)).filter(
+        RoastingPlan.date == d
+    ).scalar()
+    next_order = (max_order or 0) + 1
+    plan = RoastingPlan(
+        date=d,
+        roaster_id=roaster_id,
+        recipe_id=recipe_id,
+        batch_count=batch_count,
+        sort_order=next_order,
+    )
     db.add(plan)
     db.commit()
     db.refresh(plan)
     return {"id": plan.id, "message": "계획 추가"}
+
+
+@router.put("/plans/reorder", summary="생산 계획 순서 변경")
+def reorder_plans(
+    ids: list[int] = Body(..., embed=False),
+    plan_date: date_type = Query(None),
+    db: Session = Depends(get_db),
+):
+    """전달받은 ID 목록 순서대로 sort_order 재할당."""
+    d = plan_date or datetime.now(KST).date()
+    plans = db.query(RoastingPlan).filter(
+        RoastingPlan.date == d,
+        RoastingPlan.id.in_(ids),
+    ).all()
+    plan_map = {p.id: p for p in plans}
+    if len(plan_map) != len(ids):
+        raise HTTPException(400, "존재하지 않는 계획이 포함되어 있습니다")
+    for idx, pid in enumerate(ids, start=1):
+        plan_map[pid].sort_order = idx
+    db.commit()
+    return {"message": "순서 변경 완료"}
 
 
 @router.delete("/plans/{plan_id}", summary="생산 계획 삭제")

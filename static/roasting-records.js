@@ -34,12 +34,25 @@ async function loadRoastingRecords(page) {
     const roasterId = document.getElementById('rstRecRoaster').value || '';
 
     try {
-        // 로스터기 드롭다운 채우기
+        // 로스터기 버튼 채우기 (g60 → p25 → l12 → stronghold 순)
         const roasters = await api('/api/roasters/');
-        const roasterSel = document.getElementById('rstRecRoaster');
-        const curRoaster = roasterSel.value;
-        roasterSel.innerHTML = '<option value="">전체 로스터기</option>' +
-            (roasters || []).map(r => `<option value="${r.id}" ${r.id == curRoaster ? 'selected' : ''}>${r.name}</option>`).join('');
+        const roasterHidden = document.getElementById('rstRecRoaster');
+        const curRoaster = roasterHidden.value;
+        const roasterBtns = document.getElementById('rstRecRoasterBtns');
+        const orderKeys = ['g60', 'p25', 'l12', 'stronghold'];
+        const keyOf = name => {
+            const n = (name || '').toLowerCase().replace(/\s+/g, '');
+            const idx = orderKeys.findIndex(k => n.includes(k));
+            return idx < 0 ? 999 : idx;
+        };
+        const sortedRoasters = (roasters || []).slice().sort((a, b) => keyOf(a.name) - keyOf(b.name));
+        roasterBtns.innerHTML = sortedRoasters.map(r => {
+            const active = String(r.id) === String(curRoaster);
+            const style = active
+                ? 'padding:6px 14px;border-radius:6px;border:1px solid var(--gold);background:var(--gold);color:#1a1a1a;font-size:13px;font-weight:600;cursor:pointer'
+                : 'padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px;cursor:pointer';
+            return `<button type="button" onclick="rstRecToggleRoaster('${r.id}')" style="${style}">${r.name}</button>`;
+        }).join('');
 
         const offset = (rstRecPage - 1) * PAGE_SIZE;
         let url = `/api/roasting/sessions?limit=${PAGE_SIZE}&offset=${offset}`;
@@ -96,7 +109,12 @@ async function loadRoastingRecords(page) {
                             : s.ended_at
                                 ? '<span style="padding:2px 8px;border-radius:12px;font-size:10px;background:rgba(251,191,36,0.15);color:#fbbf24">\uB300\uAE30</span>'
                                 : '<span style="padding:2px 8px;border-radius:12px;font-size:10px;background:rgba(251,146,60,0.15);color:#fb923c">\uC9C4\uD589</span>';
-                        const startTime = s.started_at ? new Date(s.started_at).toLocaleTimeString('ko-KR', {hour:'2-digit',minute:'2-digit'}) : '-';
+                        const startTime = s.started_at ? (() => {
+                            const d = new Date(s.started_at);
+                            const h = d.getHours();
+                            const mm = String(d.getMinutes()).padStart(2, '0');
+                            return `${h < 12 ? '오전' : '오후'} ${String(h).padStart(2, '0')}:${mm}`;
+                        })() : '-';
                         return `<tr id="rstRow_${s.id}" style="cursor:pointer" onclick="loadRstRecordDetail(${s.id})">
                             <td style="padding:10px 14px;font-weight:500">${s.date}</td>
                             <td style="text-align:center;padding:10px 14px;font-weight:700;color:var(--text-secondary)">#${batchNum}</td>
@@ -149,7 +167,21 @@ async function loadRstRecordDetail(id) {
         const body = document.getElementById('rstRecordDetailBody');
 
         const duration = s.ended_at && s.started_at ? _calcDuration(s.started_at, s.ended_at) : '-';
-        const devTime = s.develop_time != null ? `${Math.floor(s.develop_time / 60)}:${String(s.develop_time % 60).padStart(2, '0')}` : '-';
+        let devTime = '-';
+        if (s.develop_time != null) {
+            const dm = Math.floor(s.develop_time / 60);
+            const ds = s.develop_time % 60;
+            const timeStr = `${dm}:${String(ds).padStart(2, '0')}`;
+            // DTR = develop_time / 로스팅 경과 초. END 이벤트의 elapsed_seconds를 사용해야
+            // 타이머 오프셋/보정이 있는 배치에서도 분자(develop_time)와 단위가 일치함.
+            let dtrStr = '';
+            const endEvent = (s.events || []).find(e => e.event_type === 'END');
+            if (endEvent && endEvent.elapsed_seconds > 0) {
+                const dtr = (s.develop_time / endEvent.elapsed_seconds * 100).toFixed(1);
+                dtrStr = `<span style="font-size:15px;font-weight:700;color:var(--text-primary);margin-left:6px;font-family:monospace">(${dtr}%)</span>`;
+            }
+            devTime = `${timeStr}${dtrStr}`;
+        }
 
         // ── 히어로 헤더: 블렌딩명 + 핵심 정보 ──
         const statusBadge = s.is_confirmed
@@ -338,6 +370,12 @@ function rstGoResume(sessionId) {
     // 로스팅 탭으로 이동 후 세션 재개
     switchTab('roasting');
     setTimeout(() => rstResumeSession(sessionId), 300);
+}
+
+function rstRecToggleRoaster(id) {
+    const hidden = document.getElementById('rstRecRoaster');
+    hidden.value = String(hidden.value) === String(id) ? '' : String(id);
+    loadRoastingRecords(1);
 }
 
 function rstResetFilters() {

@@ -651,6 +651,7 @@
                         <span id="rstSessionName" style="font-size:20px;font-weight:700;color:var(--text-primary)"></span>
                         <span id="rstSessionRoaster" style="font-size:13px;color:var(--text-muted)"></span>
                         <span id="rstBatchProgress" style="display:none;font-size:13px;font-weight:600;color:var(--gold)"></span>
+                        <span id="rstNextBatch" style="display:none;margin-left:28px;font-size:15px;white-space:nowrap;align-items:center;gap:8px;padding:4px 12px;border-radius:8px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.25)"></span>
                     </div>
                     <!-- 하단: 경과시간 + 지표 -->
                     <div style="display:flex;align-items:flex-end;gap:32px">
@@ -797,9 +798,8 @@
                     <input type="date" id="rstRecDateFrom" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
                     <span style="color:var(--text-muted)">~</span>
                     <input type="date" id="rstRecDateTo" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
-                    <select id="rstRecRoaster" onchange="loadRoastingRecords()" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-primary);font-size:13px">
-                        <option value="">전체 로스터기</option>
-                    </select>
+                    <input type="hidden" id="rstRecRoaster" value="">
+                    <div id="rstRecRoasterBtns" style="display:flex;gap:6px;flex-wrap:wrap"></div>
                     <button class="btn btn-sm" onclick="rstResetFilters()">초기화</button>
                 </div>
             </div>
@@ -2081,6 +2081,25 @@
     </div>
 
     <!-- 로스팅 종료 모달 -->
+    <!-- 로스팅 시작 확인 -->
+    <div class="modal" id="rstStartConfirmModal" style="max-width:400px">
+        <div class="modal-header">
+            <h3>로스팅 시작 확인</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div style="padding:8px 4px 4px;text-align:center">
+            <div style="font-size:13px;color:var(--text-muted);margin-bottom:14px">아래 제품으로 로스팅을 시작할까요?</div>
+            <div style="padding:18px 20px;border-radius:var(--radius-md);background:rgba(251,191,36,0.10);border:2px solid var(--gold);margin-bottom:10px">
+                <div id="rstConfirmRecipe" style="font-size:24px;font-weight:800;color:var(--gold);letter-spacing:-0.3px;line-height:1.2;margin-bottom:6px">-</div>
+                <div id="rstConfirmRoaster" style="font-size:13px;color:var(--text-secondary)">-</div>
+            </div>
+        </div>
+        <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;padding-top:16px">
+            <button class="btn" onclick="closeModal()">취소</button>
+            <button class="btn" id="rstConfirmStartBtn" onclick="rstConfirmStart()" style="background:var(--gold);color:#1a1a1a;font-weight:700">시작</button>
+        </div>
+    </div>
+
     <div class="modal" id="rstEndModal" style="max-width:320px">
         <div class="modal-header">
             <h3>로스팅 종료</h3>

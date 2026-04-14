@@ -10,6 +10,7 @@ let _rstFirstCrackTime = null;
 let _rstPrevLogs = [];
 let _rstPrevEvents = [];
 let _rstLastSettings = null; // 연속 배치용
+let _rstCarryHeatSlots = null; // 같은 블렌딩 연속 배치 시 화력/온도 슬롯 이월 { recipe_id, slots }
 let _rstLastHighlightMin = -1;
 let _rstFocusBeforeModal = null;
 let _rstWeatherInterval = null;
@@ -155,9 +156,28 @@ async function startRoastingSession(e) {
     const roasterId = parseInt(document.getElementById('rstRoaster').value);
     const recipeId = parseInt(document.getElementById('rstRecipe').value);
     if (!operator || !roasterId || !recipeId) {
-        showToast('담당자, 로스터기, 블렌딩을 모두 입력하세��', 'error');
+        showToast('담당자, 로스터기, 블렌딩을 모두 입력하세요', 'error');
         return;
     }
+
+    // 확인 모달 표시 — 제품명 강조
+    const recipeName = document.getElementById('rstRecipe').options[document.getElementById('rstRecipe').selectedIndex].text;
+    const roasterName = document.getElementById('rstRoaster').options[document.getElementById('rstRoaster').selectedIndex].text;
+    document.getElementById('rstConfirmRecipe').textContent = recipeName;
+    document.getElementById('rstConfirmRoaster').textContent = `${roasterName} · 담당 ${operator}`;
+    document.getElementById('modalOverlay').classList.add('active');
+    document.getElementById('rstStartConfirmModal').classList.add('active');
+    setTimeout(() => document.getElementById('rstConfirmStartBtn').focus(), 50);
+}
+
+async function rstConfirmStart() {
+    // 모달 닫기
+    closeModal();
+
+    const operator = document.getElementById('rstOperator').value.trim();
+    const roasterId = parseInt(document.getElementById('rstRoaster').value);
+    const recipeId = parseInt(document.getElementById('rstRecipe').value);
+    if (!operator || !roasterId || !recipeId) return;
 
     const offsetSec = _parseTimeInput(document.getElementById('rstTimerOffset').value);
 
@@ -237,6 +257,27 @@ async function startRoastingSession(e) {
 
         // 화력/온도 슬롯 초기화 (새 세션)
         _rstHeatSlots = {};
+
+        // 같은 블렌딩 연속 배치면 직전 배치의 화력/온도 슬롯 복원
+        if (
+            _rstCarryHeatSlots &&
+            _rstCarryHeatSlots.recipe_id === recipeId &&
+            Object.keys(_rstCarryHeatSlots.slots).length > 0
+        ) {
+            const carried = _rstCarryHeatSlots.slots;
+            for (const idxStr of Object.keys(carried)) {
+                const idx = parseInt(idxStr);
+                const slot = carried[idxStr];
+                _rstHeatSlots[idx] = { temp: slot.temp, heat: slot.heat };
+                try {
+                    await api(`/api/roasting/sessions/${_rstSessionId}/heat-slots/${idx}`, {
+                        method: 'PUT',
+                        body: JSON.stringify({ temp: slot.temp, heat: slot.heat }),
+                    });
+                } catch (e) {}
+            }
+            showToast('직전 배치 화력/온도 복원');
+        }
         _rstRenderHeatSlots();
 
         // 이벤트 로그 초기화
@@ -544,6 +585,20 @@ async function rstConfirmEnd() {
                 memo: '',
             }),
         });
+
+        // 다음 연속 배치용 화력/온도 슬롯 보존
+        const _carriedSlots = {};
+        Object.keys(_rstHeatSlots).forEach(k => {
+            const s = _rstHeatSlots[k];
+            if (s && !s._placeholder && (s.temp != null || s.heat != null)) {
+                _carriedSlots[k] = { temp: s.temp, heat: s.heat };
+            }
+        });
+        _rstCarryHeatSlots = {
+            recipe_id: _rstLastSettings ? _rstLastSettings.recipe_id : null,
+            slots: _carriedSlots,
+        };
+
         closeModal();
 
         // 타이머 정지
@@ -747,6 +802,21 @@ async function rstResumeSession(sessionId) {
         _rstOffsetSeconds = s.timer_offset_seconds || 0;
         _rstStartTime = startedAt.getTime() - (_rstOffsetSeconds * 1000);
 
+        // 연속 배치/슬롯 이월을 위해 _rstLastSettings 재구성 (재개 세션에서도 동작하도록)
+        _rstLastSettings = {
+            operator: s.operator_name || '',
+            roaster_id: s.roaster_id,
+            recipe_id: s.recipe_id,
+            in_weight: s.in_weight,
+            input_temp: s.input_temp,
+            start_heat: s.start_heat,
+            bbp: s.bbp,
+            dc: s.dc,
+            damper: s.damper,
+            drum: s.drum,
+            blower: s.blower,
+        };
+
         // 세션 정보 표시
         document.getElementById('rstSessionName').textContent = s.recipe_name;
         document.getElementById('rstSessionRoaster').textContent = `(${s.roaster_name})`;
@@ -835,6 +905,7 @@ async function rstResumeSession(sessionId) {
 function rstNewSession() {
     _rstSessionId = null;
     _rstLastSettings = null;
+    _rstCarryHeatSlots = null;
     _showView('setup');
     document.getElementById('roastingSetupForm').reset();
     loadRoastingTab();
@@ -842,17 +913,61 @@ function rstNewSession() {
 
 async function _updateBatchProgress(roasterId, recipeId) {
     const el = document.getElementById('rstBatchProgress');
+    const nextEl = document.getElementById('rstNextBatch');
     try {
-        const plans = await api('/api/roasting/plans');
-        const plan = (plans || []).find(p => p.roaster_id === parseInt(roasterId) && p.recipe_id === parseInt(recipeId));
+        const list = (await api('/api/roasting/plans')) || [];
+        const rid = parseInt(roasterId);
+        const recId = parseInt(recipeId);
+        const curIdx = list.findIndex(p => p.roaster_id === rid && p.recipe_id === recId);
+        const plan = curIdx >= 0 ? list[curIdx] : null;
+
         if (plan) {
             el.textContent = `${plan.completed_count + 1}/${plan.batch_count} \uBC30\uCE58`;
             el.style.display = '';
         } else {
             el.style.display = 'none';
         }
+
+        // ── 다음 배치 계산 ──
+        let next = null;
+        if (plan) {
+            // 현재 세션이 끝난 후 예상 완료 수
+            const projected = plan.completed_count + 1;
+            if (projected < plan.batch_count) {
+                next = { plan, batchNum: projected + 1, same: true };
+            }
+        }
+        if (!next) {
+            // 현재 plan 이후(또는 전체)에서 미완료 plan 탐색
+            const startIdx = curIdx >= 0 ? curIdx + 1 : 0;
+            for (let i = startIdx; i < list.length; i++) {
+                const p = list[i];
+                if (p.completed_count < p.batch_count) {
+                    next = { plan: p, batchNum: p.completed_count + 1, same: false };
+                    break;
+                }
+            }
+        }
+
+        if (next) {
+            const p = next.plan;
+            const sameMark = next.same
+                ? '<span style="color:var(--text-muted);font-size:11px;margin-right:4px">(\uC774\uC5B4\uC11C)</span>'
+                : '';
+            nextEl.innerHTML =
+                '<span style="color:var(--text-muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px">\uB2E4\uC74C \u2192</span>' +
+                sameMark +
+                `<span style="font-size:18px;font-weight:700;color:var(--text-primary);letter-spacing:-0.2px">${p.recipe_name}</span>` +
+                `<span style="color:var(--text-muted);font-size:12px">(${p.roaster_name})</span>` +
+                `<span style="color:var(--gold);font-weight:700;font-size:15px">${next.batchNum}/${p.batch_count}</span>`;
+            nextEl.style.display = 'inline-flex';
+        } else {
+            nextEl.innerHTML = '<span style="color:var(--text-muted);font-size:13px">\uB2E4\uC74C \u2192 \uACC4\uD68D \uC5C6\uC74C</span>';
+            nextEl.style.display = 'inline-flex';
+        }
     } catch (e) {
         el.style.display = 'none';
+        nextEl.style.display = 'none';
     }
 }
 
@@ -881,22 +996,32 @@ function rstOnPlanRecipeChange() {
 }
 
 // ── 당일 생산 계획 ──
+let _rstPlanIds = [];
+
 async function rstLoadPlans() {
     const list = document.getElementById('rstPlanList');
     const empty = document.getElementById('rstPlanEmpty');
     try {
         const plans = await api('/api/roasting/plans');
         if (!plans || plans.length === 0) {
+            _rstPlanIds = [];
             list.innerHTML = '';
             empty.style.display = '';
             return;
         }
         empty.style.display = 'none';
-        list.innerHTML = plans.map(p => {
+        _rstPlanIds = plans.map(p => p.id);
+        list.innerHTML = plans.map((p, i) => {
             const pct = p.batch_count > 0 ? Math.round(p.completed_count / p.batch_count * 100) : 0;
             const isDone = p.completed_count >= p.batch_count;
             const barColor = isDone ? '#34d399' : 'var(--gold)';
+            const isFirst = i === 0;
+            const isLast = i === plans.length - 1;
             return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border-light);${isDone ? 'opacity:0.5' : ''}">
+                <div style="display:flex;flex-direction:column;gap:1px">
+                    <button class="btn-icon" onclick="rstMovePlan(${p.id},-1)" title="\uC704\uB85C" ${isFirst ? 'disabled' : ''} style="font-size:10px;padding:1px 4px;line-height:1;${isFirst ? 'opacity:0.25;cursor:not-allowed' : ''}">\u25B2</button>
+                    <button class="btn-icon" onclick="rstMovePlan(${p.id},1)" title="\uC544\uB798\uB85C" ${isLast ? 'disabled' : ''} style="font-size:10px;padding:1px 4px;line-height:1;${isLast ? 'opacity:0.25;cursor:not-allowed' : ''}">\u25BC</button>
+                </div>
                 <div style="flex:1;min-width:0">
                     <div style="font-size:13px;font-weight:600;color:var(--text-primary)">${p.recipe_name}</div>
                     <div style="font-size:11px;color:var(--text-muted)">${p.roaster_name}</div>
@@ -909,9 +1034,26 @@ async function rstLoadPlans() {
             </div>`;
         }).join('');
     } catch (e) {
+        _rstPlanIds = [];
         list.innerHTML = '';
         empty.style.display = '';
     }
+}
+
+async function rstMovePlan(id, delta) {
+    const idx = _rstPlanIds.indexOf(id);
+    if (idx < 0) return;
+    const target = idx + delta;
+    if (target < 0 || target >= _rstPlanIds.length) return;
+    const next = _rstPlanIds.slice();
+    [next[idx], next[target]] = [next[target], next[idx]];
+    try {
+        await api('/api/roasting/plans/reorder', {
+            method: 'PUT',
+            body: JSON.stringify(next),
+        });
+        await rstLoadPlans();
+    } catch (e) {}
 }
 
 async function rstAddPlan() {
