@@ -2,6 +2,7 @@
 월말 결산(MonthlyClosing) API — 생두 결산
 기재고 자동 계산 → 실재고 수기 입력 → 오차/회계반영/익월이월 계산
 """
+from datetime import date
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -52,43 +53,83 @@ def get_closing_preview(
         prev_month = 12
         prev_year = year - 1
 
-    active_beans = db.query(GreenBean).options(
-        joinedload(GreenBean.supplier)
-    ).filter(GreenBean.is_active == True).all()
+    next_month = month + 1
+    next_year = year
+    if next_month == 13:
+        next_month = 1
+        next_year = year + 1
+    month_end_exclusive = date(next_year, next_month, 1)
 
-    inactive_bean_ids = db.query(DailyConsumption.green_bean_id).join(
-        ProductionLog
-    ).filter(
-        extract("year", ProductionLog.production_date) == year,
-        extract("month", ProductionLog.production_date) == month,
-    ).distinct().all()
-    inactive_bean_ids = {row[0] for row in inactive_bean_ids}
-
-    carryover_bean_ids = db.query(MonthlyClosing.green_bean_id).filter(
-        MonthlyClosing.year == prev_year,
-        MonthlyClosing.month == prev_month,
+    # 해당 월이 이미 확정된 상태(is_confirmed=True 레코드가 하나라도 있음)면
+    # "책이 닫힌" 월로 간주하고 DB에 저장된 레코드에 해당하는 생두만 반환한다.
+    # 이후에 추가된 생두가 과거 월 화면을 오염시키지 않도록 하기 위한 락이며,
+    # 부분 입력 중(is_confirmed=False만 있는 상태)이나 확정 취소 상태는 락되지 않는다.
+    month_locked = db.query(MonthlyClosing.id).filter(
+        MonthlyClosing.year == year,
+        MonthlyClosing.month == month,
         MonthlyClosing.is_confirmed == True,
-        MonthlyClosing.carryover > 0,
-    ).all()
-    carryover_bean_ids = {row[0] for row in carryover_bean_ids}
+    ).first() is not None
 
-    # Inactive beans with stock-in in the current month
-    stockin_bean_ids = db.query(StockIn.green_bean_id).filter(
-        extract("year", StockIn.date) == year,
-        extract("month", StockIn.date) == month,
-    ).distinct().all()
-    stockin_bean_ids = {row[0] for row in stockin_bean_ids}
-
-    active_ids = {b.id for b in active_beans}
-    missing_ids = (inactive_bean_ids | carryover_bean_ids | stockin_bean_ids) - active_ids
-
-    inactive_beans = []
-    if missing_ids:
-        inactive_beans = db.query(GreenBean).options(
+    if month_locked:
+        # 방어적: 확정된 레코드만 lock된 월 스냅샷에 포함.
+        # API 직접 호출 등으로 나중에 미확정 레코드가 끼어들어도 preview가 오염되지 않도록 한다.
+        stored_bean_ids = [r[0] for r in db.query(MonthlyClosing.green_bean_id).filter(
+            MonthlyClosing.year == year,
+            MonthlyClosing.month == month,
+            MonthlyClosing.is_confirmed == True,
+        ).all()]
+        all_beans = db.query(GreenBean).options(
             joinedload(GreenBean.supplier)
-        ).filter(GreenBean.id.in_(missing_ids)).all()
+        ).filter(GreenBean.id.in_(stored_bean_ids)).all() if stored_bean_ids else []
+    else:
+        # 결산 대상 월 이후에 생성된 생두는 제외 (그 시점엔 존재하지 않았으므로)
+        active_beans = db.query(GreenBean).options(
+            joinedload(GreenBean.supplier)
+        ).filter(
+            GreenBean.is_active == True,
+            GreenBean.created_at < month_end_exclusive,
+        ).all()
 
-    all_beans = active_beans + inactive_beans
+        inactive_bean_ids = db.query(DailyConsumption.green_bean_id).join(
+            ProductionLog
+        ).filter(
+            extract("year", ProductionLog.production_date) == year,
+            extract("month", ProductionLog.production_date) == month,
+        ).distinct().all()
+        inactive_bean_ids = {row[0] for row in inactive_bean_ids}
+
+        carryover_bean_ids = db.query(MonthlyClosing.green_bean_id).filter(
+            MonthlyClosing.year == prev_year,
+            MonthlyClosing.month == prev_month,
+            MonthlyClosing.is_confirmed == True,
+            MonthlyClosing.carryover > 0,
+        ).all()
+        carryover_bean_ids = {row[0] for row in carryover_bean_ids}
+
+        # Inactive beans with stock-in in the current month
+        stockin_bean_ids = db.query(StockIn.green_bean_id).filter(
+            extract("year", StockIn.date) == year,
+            extract("month", StockIn.date) == month,
+        ).distinct().all()
+        stockin_bean_ids = {row[0] for row in stockin_bean_ids}
+
+        active_ids = {b.id for b in active_beans}
+        missing_ids = (inactive_bean_ids | carryover_bean_ids | stockin_bean_ids) - active_ids
+
+        inactive_beans = []
+        if missing_ids:
+            # 활성 경로와 동일한 created_at 컷오프 적용:
+            # 결산 대상 월 이후에 생성된 생두가 소급된 과거 날짜 활동(예: 과거 날짜의 StockIn)
+            # 을 통해 preview에 다시 끼어드는 것을 차단한다.
+            inactive_beans = db.query(GreenBean).options(
+                joinedload(GreenBean.supplier)
+            ).filter(
+                GreenBean.id.in_(missing_ids),
+                GreenBean.created_at < month_end_exclusive,
+            ).all()
+
+        all_beans = active_beans + inactive_beans
+
     all_beans.sort(key=lambda b: (b.supplier.name if b.supplier else "", b.name))
 
     result = []
