@@ -395,6 +395,11 @@
                         style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:13px;min-width:140px">
                         <option value="">전체 공급업체</option>
                     </select>
+                    <div id="greenBeanActiveFilterGroup" style="display:inline-flex;gap:0;border:1px solid var(--border);border-radius:8px;overflow:hidden">
+                        <button type="button" data-active-filter="all" onclick="setGreenBeanActiveFilter('all')" style="padding:8px 12px;background:var(--primary);color:#fff;border:none;font-size:13px;cursor:pointer;border-right:1px solid var(--border)">전체</button>
+                        <button type="button" data-active-filter="active" onclick="setGreenBeanActiveFilter('active')" style="padding:8px 12px;background:var(--card-bg);color:var(--text-primary);border:none;font-size:13px;cursor:pointer;border-right:1px solid var(--border)">활성</button>
+                        <button type="button" data-active-filter="inactive" onclick="setGreenBeanActiveFilter('inactive')" style="padding:8px 12px;background:var(--card-bg);color:var(--text-primary);border:none;font-size:13px;cursor:pointer">비활성</button>
+                    </div>
                     <button type="button" id="gbPriceSortBtn" class="btn btn-sm btn-outline" onclick="toggleGreenBeanPriceSort()" title="단가순 정렬" style="white-space:nowrap">단가 ↕</button>
                 </div>
                 <table class="data-table" id="greenBeansTable">

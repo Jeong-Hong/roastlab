@@ -2,6 +2,20 @@
 // 생두사 CRUD
 // ============================================
 let greenBeanPriceSort = null; // null=default, 'asc', 'desc'
+let greenBeanActiveFilter = 'all'; // 'all' | 'active' | 'inactive'
+
+function setGreenBeanActiveFilter(mode) {
+    greenBeanActiveFilter = mode;
+    const group = document.getElementById('greenBeanActiveFilterGroup');
+    if (group) {
+        group.querySelectorAll('button[data-active-filter]').forEach(btn => {
+            const on = btn.dataset.activeFilter === mode;
+            btn.style.background = on ? 'var(--primary)' : 'var(--card-bg)';
+            btn.style.color = on ? '#fff' : 'var(--text-primary)';
+        });
+    }
+    filterGreenBeans();
+}
 
 function toggleGreenBeanPriceSort() {
     if (greenBeanPriceSort === null) greenBeanPriceSort = 'asc';
@@ -133,7 +147,7 @@ async function loadGreenBeans() {
             if (currentVal) gbSupplierSel.value = currentVal;
         }
         tbody.innerHTML = data.map(b => `
-            <tr data-suppliers="${(b.supplier_names || []).join('||')}">
+            <tr data-suppliers="${(b.supplier_names || []).join('||')}" data-active="${b.is_active ? '1' : '0'}">
                 <td>${b.id}</td>
                 <td style="color:var(--text-primary);font-weight:500">${(b.supplier_names || []).join(', ') || '-'}</td>
                 <td>${b.name}</td>
@@ -163,7 +177,11 @@ function filterGreenBeans() {
         const matchText = !query || text.includes(query);
         const suppliers = (row.dataset.suppliers || '').toLowerCase();
         const matchSupplier = !supplierFilter || suppliers.split('||').some(s => s.trim() === supplierFilter);
-        row.style.display = (matchText && matchSupplier) ? '' : 'none';
+        const isActive = row.dataset.active === '1';
+        const matchActive = greenBeanActiveFilter === 'all'
+            || (greenBeanActiveFilter === 'active' && isActive)
+            || (greenBeanActiveFilter === 'inactive' && !isActive);
+        row.style.display = (matchText && matchSupplier && matchActive) ? '' : 'none';
     });
 }
 
