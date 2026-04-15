@@ -690,12 +690,14 @@ def reset_roasting_data(db: Session = Depends(get_db)):
 # ── 헬퍼 ──
 
 def _session_to_list(s: RoastingSession, batch_number: int | None = None) -> dict:
-    # 배출온도: END 이벤트의 temp
+    # 배출온도 / 가열시간: END 이벤트에서 추출
     end_temp = None
+    end_elapsed_seconds = None
     if s.events:
         end_evt = next((e for e in s.events if e.event_type == "END"), None)
         if end_evt:
             end_temp = end_evt.temp
+            end_elapsed_seconds = end_evt.elapsed_seconds
     return {
         "id": s.id,
         "date": str(s.date),
@@ -707,7 +709,9 @@ def _session_to_list(s: RoastingSession, batch_number: int | None = None) -> dic
         "end_temp": end_temp,
         "started_at": s.started_at.isoformat() if s.started_at else None,
         "ended_at": s.ended_at.isoformat() if s.ended_at else None,
+        "end_elapsed_seconds": end_elapsed_seconds,
         "develop_time": s.develop_time,
+        "timer_offset_seconds": s.timer_offset_seconds or 0,
         "is_confirmed": s.is_confirmed,
         "memo": s.memo or "",
         "batch_number": batch_number,

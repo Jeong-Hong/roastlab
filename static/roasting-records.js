@@ -101,9 +101,17 @@ async function loadRoastingRecords(page) {
                     </tr></thead>
                     <tbody>${sorted.map(s => {
                         const batchNum = s.batch_number != null ? s.batch_number : '-';
-                        const duration = s.ended_at && s.started_at
-                            ? _calcDuration(s.started_at, s.ended_at)
-                            : (s.ended_at ? '-' : '<span style="color:#fb923c">\uC9C4\uD589\uC911</span>');
+                        // 가열시간: 종료 버튼이 찍힌 END 이벤트의 elapsed_seconds를 그대로 사용.
+                        // (사용자가 종료 시점에 타이머에서 본 값과 정확히 일치)
+                        // END 이벤트가 없는 레거시 레코드는 (ended_at-started_at)+offset로 폴백.
+                        let duration;
+                        if (s.end_elapsed_seconds != null) {
+                            duration = _fmtSeconds(s.end_elapsed_seconds);
+                        } else if (s.ended_at && s.started_at) {
+                            duration = _calcDuration(s.started_at, s.ended_at, s.timer_offset_seconds || 0);
+                        } else {
+                            duration = s.ended_at ? '-' : '<span style="color:#fb923c">\uC9C4\uD589\uC911</span>';
+                        }
                         const statusBadge = s.is_confirmed
                             ? '<span style="padding:2px 8px;border-radius:12px;font-size:10px;background:rgba(52,211,153,0.15);color:#34d399">\uD655\uC815</span>'
                             : s.ended_at
@@ -139,13 +147,22 @@ async function loadRoastingRecords(page) {
     } catch (e) {}
 }
 
-function _calcDuration(startStr, endStr) {
+function _calcDuration(startStr, endStr, offsetSec = 0) {
+    // 타이머 오프셋은 started_at/ended_at에 반영되지 않으므로
+    // 사용자가 로스팅 중 타이머에서 본 시간과 일치시키려면 offsetSec을 더해야 한다.
     const start = new Date(startStr);
     const end = new Date(endStr);
-    const diffSec = Math.floor((end - start) / 1000);
+    const diffSec = Math.floor((end - start) / 1000) + (offsetSec || 0);
     if (diffSec < 0) return '-';
     const m = Math.floor(diffSec / 60);
     const s = diffSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function _fmtSeconds(totalSec) {
+    if (totalSec == null || totalSec < 0) return '-';
+    const m = Math.floor(totalSec / 60);
+    const s = Math.floor(totalSec % 60);
     return `${m}:${String(s).padStart(2, '0')}`;
 }
 
@@ -166,7 +183,18 @@ async function loadRstRecordDetail(id) {
         const card = document.getElementById('rstRecordDetail');
         const body = document.getElementById('rstRecordDetailBody');
 
-        const duration = s.ended_at && s.started_at ? _calcDuration(s.started_at, s.ended_at) : '-';
+        // 소요시간: END 이벤트의 elapsed_seconds가 있으면 그 값을 직접 사용
+        // (사용자가 타이머에서 본 값과 가장 정확히 일치, 오프셋 포함).
+        // 없으면 (ended_at - started_at) + timer_offset_seconds로 폴백.
+        let duration = '-';
+        if (s.ended_at && s.started_at) {
+            const endEvt = (s.events || []).find(e => e.event_type === 'END');
+            if (endEvt && endEvt.elapsed_seconds != null) {
+                duration = _fmtSeconds(endEvt.elapsed_seconds);
+            } else {
+                duration = _calcDuration(s.started_at, s.ended_at, s.timer_offset_seconds || 0);
+            }
+        }
         let devTime = '-';
         if (s.develop_time != null) {
             const dm = Math.floor(s.develop_time / 60);

@@ -1139,16 +1139,27 @@ async function loadProductionDrafts() {
                             <th style="padding:10px 20px;text-align:right;font-size:12px;color:var(--text-muted);font-weight:600">\uD22C\uC785\uB7C9</th>
                             <th style="padding:10px 20px;text-align:center;font-size:12px;color:var(--text-muted);font-weight:600">\uAC00\uC5F4\uC2DC\uAC04</th>
                             <th style="padding:10px 20px;text-align:center;font-size:12px;color:var(--text-muted);font-weight:600">\uC2DC\uC791</th>
+                            <th style="padding:10px 20px;text-align:center;font-size:12px;color:var(--text-muted);font-weight:600">\uC885\uB8CC</th>
                             <th style="width:100px"></th>
                         </tr></thead>
                         <tbody>${g.items.map(d => {
-                            const dur = d.ended_at && d.started_at ? _calcDraftDuration(d.started_at, d.ended_at) : '-';
+                            // 종료 버튼이 찍힌 END 이벤트의 elapsed_seconds 우선 사용
+                            let dur = '-';
+                            if (d.end_elapsed_seconds != null) {
+                                const m = Math.floor(d.end_elapsed_seconds / 60);
+                                const sec = Math.floor(d.end_elapsed_seconds % 60);
+                                dur = `${m}:${String(sec).padStart(2, '0')}`;
+                            } else if (d.ended_at && d.started_at) {
+                                dur = _calcDraftDuration(d.started_at, d.ended_at, d.timer_offset_seconds || 0);
+                            }
                             const startT = d.started_at ? new Date(d.started_at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}) : '-';
+                            const endT = d.ended_at ? new Date(d.ended_at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}) : '-';
                             return `<tr style="border-top:1px solid var(--border-light)">
                                 <td style="padding:10px 20px 10px 48px;font-size:13px">${d.operator_name}</td>
                                 <td style="padding:10px 20px;text-align:right;font-size:13px">${d.in_weight ? d.in_weight + 'kg' : '-'}</td>
                                 <td style="padding:10px 20px;text-align:center;font-size:13px;font-family:monospace">${dur}</td>
                                 <td style="padding:10px 20px;text-align:center;font-size:13px;font-family:monospace">${startT}</td>
+                                <td style="padding:10px 20px;text-align:center;font-size:13px;font-family:monospace">${endT}</td>
                                 <td style="padding:10px 14px;text-align:center;white-space:nowrap">
                                     <button class="btn btn-sm" onclick="confirmDraftSession(${d.id})" style="font-size:12px;padding:5px 12px">\uD655\uC815</button>
                                     <button class="btn-icon" onclick="dismissDraft(${d.id})" title="\uC0AD\uC81C" style="color:var(--error);font-size:13px;margin-left:4px">\u2715</button>
@@ -1166,10 +1177,12 @@ async function loadProductionDrafts() {
     }
 }
 
-function _calcDraftDuration(startStr, endStr) {
+function _calcDraftDuration(startStr, endStr, offsetSec = 0) {
+    // 타이머 오프셋은 started_at/ended_at에 기록되지 않으므로
+    // 사용자가 타이머에서 본 가열시간과 맞추려면 offsetSec을 더해야 한다.
     const start = new Date(startStr);
     const end = new Date(endStr);
-    const diffSec = Math.floor((end - start) / 1000);
+    const diffSec = Math.floor((end - start) / 1000) + (offsetSec || 0);
     if (diffSec < 0) return '-';
     const m = Math.floor(diffSec / 60);
     const s = diffSec % 60;
