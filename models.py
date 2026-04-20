@@ -394,6 +394,7 @@ class RoastingPlan(Base):
     date = Column(Date, nullable=False, index=True)
     roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False)
     recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     batch_count = Column(Integer, nullable=False, default=1)
     completed_count = Column(Integer, default=0)
     sort_order = Column(Integer, default=0)
@@ -401,9 +402,10 @@ class RoastingPlan(Base):
 
     roaster = relationship("Roaster")
     recipe = relationship("BlendRecipe")
+    user = relationship("User")
 
     __table_args__ = (
-        UniqueConstraint('date', 'roaster_id', 'recipe_id', name='uq_roasting_plan_day'),
+        UniqueConstraint('date', 'roaster_id', 'recipe_id', 'user_id', name='uq_roasting_plan_day'),
     )
 
 
@@ -427,6 +429,7 @@ class RoastingSession(Base):
     operator_id = Column(Integer, ForeignKey("operators.id"), nullable=False)
     roaster_id = Column(Integer, ForeignKey("roasters.id"), nullable=False)
     recipe_id = Column(Integer, ForeignKey("blend_recipes.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
 
     # 머신 설정
     damper = Column(Float, nullable=True)
@@ -455,6 +458,7 @@ class RoastingSession(Base):
     operator = relationship("Operator", back_populates="sessions")
     roaster = relationship("Roaster")
     recipe = relationship("BlendRecipe")
+    user = relationship("User")
     logs = relationship("SessionLog", back_populates="session", cascade="all, delete-orphan")
     events = relationship("SessionEvent", back_populates="session", cascade="all, delete-orphan")
     heat_slots = relationship("SessionHeatSlot", back_populates="session", cascade="all, delete-orphan")

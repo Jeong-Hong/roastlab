@@ -92,6 +92,62 @@ def _ensure_columns():
         cursor.execute("CREATE INDEX idx_session_heat_slots_session_id ON session_heat_slots(session_id)")
         conn.commit()
 
+    # roasting_sessions.user_id (사용자 격리)
+    # 기존 데이터는 admin(id=1)으로 귀속. admin 사용자가 없으면 스킵(신규 DB 케이스).
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='roasting_sessions'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(roasting_sessions)")
+        rs_cols = [col[1] for col in cursor.fetchall()]
+        if 'user_id' not in rs_cols:
+            cursor.execute(
+                "ALTER TABLE roasting_sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1 "
+                "REFERENCES users(id)"
+            )
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS ix_roasting_sessions_user_id "
+                "ON roasting_sessions(user_id)"
+            )
+            conn.commit()
+
+    # roasting_plans.user_id (+ UNIQUE 제약 재구성)
+    # SQLite는 DROP CONSTRAINT 미지원이라 테이블 재생성 방식 사용
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='roasting_plans'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(roasting_plans)")
+        rp_cols = [col[1] for col in cursor.fetchall()]
+        if 'user_id' not in rp_cols:
+            cursor.execute("""
+                CREATE TABLE roasting_plans_new (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    date DATE NOT NULL,
+                    roaster_id INTEGER NOT NULL,
+                    recipe_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    batch_count INTEGER NOT NULL,
+                    completed_count INTEGER,
+                    sort_order INTEGER,
+                    created_at DATETIME DEFAULT (CURRENT_TIMESTAMP),
+                    CONSTRAINT uq_roasting_plan_day UNIQUE (date, roaster_id, recipe_id, user_id),
+                    FOREIGN KEY(roaster_id) REFERENCES roasters (id),
+                    FOREIGN KEY(recipe_id) REFERENCES blend_recipes (id),
+                    FOREIGN KEY(user_id) REFERENCES users (id)
+                )
+            """)
+            cursor.execute("""
+                INSERT INTO roasting_plans_new
+                    (id, date, roaster_id, recipe_id, user_id,
+                     batch_count, completed_count, sort_order, created_at)
+                SELECT id, date, roaster_id, recipe_id, 1,
+                       batch_count, completed_count, sort_order, created_at
+                FROM roasting_plans
+            """)
+            cursor.execute("DROP TABLE roasting_plans")
+            cursor.execute("ALTER TABLE roasting_plans_new RENAME TO roasting_plans")
+            cursor.execute("CREATE INDEX IF NOT EXISTS ix_roasting_plans_date ON roasting_plans(date)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS ix_roasting_plans_id ON roasting_plans(id)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS ix_roasting_plans_user_id ON roasting_plans(user_id)")
+            conn.commit()
+
     conn.close()
 
 _ensure_columns()

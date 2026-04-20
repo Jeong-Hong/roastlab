@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from auth import get_current_user
 from database import get_db
 from models import (
     BlendRecipe,
@@ -24,7 +25,9 @@ from models import (
     SessionEvent,
     SessionHeatSlot,
     SessionLog,
+    User,
 )
+from routers.weather import fetch_weather_sync
 from schemas.roasting import (
     HeatSlotUpsert,
     OperatorResponse,
@@ -34,7 +37,6 @@ from schemas.roasting import (
     SessionLogCreate,
     SessionUpdate,
 )
-from routers.weather import fetch_weather_sync
 from stock_calc import calc_cumulative_stock
 from utils import check_closing_lock
 
@@ -75,6 +77,35 @@ def _get_or_create_operator(name: str, db: Session) -> Operator:
     return op
 
 
+def _is_admin(user: User) -> bool:
+    return user.role == "admin"
+
+
+def _session_scope(user: User):
+    """세션 쿼리용 사용자 스코프 필터 리스트.
+    admin은 전체 조회 가능(감독자 역할), 일반 사용자는 본인 소유만."""
+    if _is_admin(user):
+        return []
+    return [RoastingSession.user_id == user.id]
+
+
+def _plan_scope(user: User):
+    """계획 쿼리용 사용자 스코프 필터 리스트."""
+    if _is_admin(user):
+        return []
+    return [RoastingPlan.user_id == user.id]
+
+
+def _get_owned_session(session_id: int, user: User, db: Session) -> RoastingSession:
+    """세션 접근 권한 체크. admin은 전체, 일반 사용자는 본인 소유만.
+    없거나 권한 없으면 404."""
+    filters = [RoastingSession.id == session_id, *_session_scope(user)]
+    session = db.query(RoastingSession).filter(*filters).first()
+    if not session:
+        raise HTTPException(404, "세션을 찾을 수 없습니다")
+    return session
+
+
 # ── 세션 CRUD ──
 
 @router.get("/sessions", summary="세션 목록")
@@ -86,8 +117,9 @@ def list_sessions(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    filters = []
+    filters = list(_session_scope(current_user))
     if date_from:
         filters.append(RoastingSession.date >= date_from)
     if date_to:
@@ -120,17 +152,19 @@ def list_sessions(
     batch_map: dict[int, int] = {}
     page_ids = [s.id for s in page_sessions]
     if page_ids:
-        ranked = (
-            db.query(
-                RoastingSession.id.label("sid"),
-                func.row_number()
-                .over(
-                    partition_by=[RoastingSession.date, RoastingSession.roaster_id],
-                    order_by=RoastingSession.started_at.asc(),
-                )
-                .label("batch_number"),
-            ).cte("ranked_sessions")
+        # 배치 번호 랭킹: admin은 전체, 일반 사용자는 본인 소유 범위 내에서만 번호 매김
+        ranked_q = db.query(
+            RoastingSession.id.label("sid"),
+            func.row_number()
+            .over(
+                partition_by=[RoastingSession.date, RoastingSession.roaster_id],
+                order_by=RoastingSession.started_at.asc(),
+            )
+            .label("batch_number"),
         )
+        if not _is_admin(current_user):
+            ranked_q = ranked_q.filter(RoastingSession.user_id == current_user.id)
+        ranked = ranked_q.cte("ranked_sessions")
         batch_rows = (
             db.query(ranked.c.sid, ranked.c.batch_number)
             .filter(ranked.c.sid.in_(page_ids))
@@ -145,7 +179,11 @@ def list_sessions(
 
 
 @router.post("/sessions", summary="세션 생성")
-def create_session(data: SessionCreate, db: Session = Depends(get_db)):
+def create_session(
+    data: SessionCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     roaster = db.query(Roaster).filter(Roaster.id == data.roaster_id).first()
     if not roaster:
         raise HTTPException(404, "로스터기를 찾을 수 없습니다")
@@ -168,6 +206,7 @@ def create_session(data: SessionCreate, db: Session = Depends(get_db)):
         operator_id=operator.id,
         roaster_id=data.roaster_id,
         recipe_id=data.recipe_id,
+        user_id=current_user.id,
         damper=data.damper,
         drum=data.drum,
         blower=data.blower,
@@ -190,7 +229,11 @@ def create_session(data: SessionCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/sessions/{session_id}", summary="세션 상세")
-def get_session(session_id: int, db: Session = Depends(get_db)):
+def get_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     session = db.query(RoastingSession).options(
         joinedload(RoastingSession.operator),
         joinedload(RoastingSession.roaster),
@@ -198,17 +241,23 @@ def get_session(session_id: int, db: Session = Depends(get_db)):
         joinedload(RoastingSession.logs),
         joinedload(RoastingSession.events),
         joinedload(RoastingSession.heat_slots),
-    ).filter(RoastingSession.id == session_id).first()
+    ).filter(
+        RoastingSession.id == session_id,
+        *_session_scope(current_user),
+    ).first()
     if not session:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     return _session_to_detail(session)
 
 
 @router.patch("/sessions/{session_id}", summary="세션 수정")
-def update_session(session_id: int, data: SessionUpdate, db: Session = Depends(get_db)):
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+def update_session(
+    session_id: int,
+    data: SessionUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = _get_owned_session(session_id, current_user, db)
     if data.memo is not None:
         session.memo = data.memo
     if data.timer_offset_seconds is not None:
@@ -218,10 +267,12 @@ def update_session(session_id: int, data: SessionUpdate, db: Session = Depends(g
 
 
 @router.delete("/sessions/{session_id}", summary="세션 삭제")
-def delete_session(session_id: int, db: Session = Depends(get_db)):
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+def delete_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = _get_owned_session(session_id, current_user, db)
     if session.is_confirmed:
         raise HTTPException(400, "확정된 세션은 삭제할 수 없습니다. 생산입력에서 관리하세요.")
 
@@ -231,10 +282,12 @@ def delete_session(session_id: int, db: Session = Depends(get_db)):
         SessionEvent.event_type == "END",
     ).first()
     if has_end:
+        # 플랜 매칭은 세션 소유자 기준 (admin이 남의 세션 삭제해도 원 소유자의 플랜을 감소시켜야 함)
         plan = db.query(RoastingPlan).filter(
             RoastingPlan.date == session.date,
             RoastingPlan.roaster_id == session.roaster_id,
             RoastingPlan.recipe_id == session.recipe_id,
+            RoastingPlan.user_id == session.user_id,
         ).first()
         if plan and plan.completed_count > 0:
             plan.completed_count -= 1
@@ -248,10 +301,13 @@ def delete_session(session_id: int, db: Session = Depends(get_db)):
 # ── 온도 로그 ──
 
 @router.post("/sessions/{session_id}/logs", summary="온도 로그 기록")
-def record_log(session_id: int, data: SessionLogCreate, db: Session = Depends(get_db)):
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+def record_log(
+    session_id: int,
+    data: SessionLogCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _get_owned_session(session_id, current_user, db)
 
     # RoR 계산: 이전 로그와의 온도 차이
     ror = None
@@ -303,10 +359,13 @@ def record_log(session_id: int, data: SessionLogCreate, db: Session = Depends(ge
 # ── 이벤트 ──
 
 @router.post("/sessions/{session_id}/events", summary="이벤트 기록")
-def record_event(session_id: int, data: SessionEventCreate, db: Session = Depends(get_db)):
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+def record_event(
+    session_id: int,
+    data: SessionEventCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = _get_owned_session(session_id, current_user, db)
 
     event = SessionEvent(
         session_id=session_id,
@@ -333,11 +392,13 @@ def record_event(session_id: int, data: SessionEventCreate, db: Session = Depend
             session.develop_time = data.elapsed_seconds - first_crack.elapsed_seconds
 
         # 생산 계획 완료 카운트 증가 (최초 종료 시에만, 중복 방지)
+        # 플랜 매칭은 세션 소유자 기준
         if not already_ended:
             plan = db.query(RoastingPlan).filter(
                 RoastingPlan.date == session.date,
                 RoastingPlan.roaster_id == session.roaster_id,
                 RoastingPlan.recipe_id == session.recipe_id,
+                RoastingPlan.user_id == session.user_id,
             ).first()
             if plan and plan.completed_count < plan.batch_count:
                 plan.completed_count += 1
@@ -348,12 +409,17 @@ def record_event(session_id: int, data: SessionEventCreate, db: Session = Depend
 
 
 @router.patch("/events/{event_id}", summary="이벤트 수정")
-def update_event(event_id: int, data: SessionEventUpdate, db: Session = Depends(get_db)):
+def update_event(
+    event_id: int,
+    data: SessionEventUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     event = db.query(SessionEvent).filter(SessionEvent.id == event_id).first()
     if not event:
         raise HTTPException(404, "이벤트를 찾을 수 없습니다")
-    session = db.query(RoastingSession).filter(RoastingSession.id == event.session_id).first()
-    if session and session.is_confirmed:
+    session = _get_owned_session(event.session_id, current_user, db)
+    if session.is_confirmed:
         raise HTTPException(400, "확정된 세션의 이벤트는 수정할 수 없습니다")
 
     if data.elapsed_seconds is not None:
@@ -364,7 +430,7 @@ def update_event(event_id: int, data: SessionEventUpdate, db: Session = Depends(
         event.value = data.value
 
     # FIRST_CRACK 또는 END 수정 시 develop_time 재계산
-    if event.event_type in ("FIRST_CRACK", "END") and session:
+    if event.event_type in ("FIRST_CRACK", "END"):
         crack_evt = db.query(SessionEvent).filter(
             SessionEvent.session_id == session.id,
             SessionEvent.event_type == "FIRST_CRACK",
@@ -384,18 +450,22 @@ def update_event(event_id: int, data: SessionEventUpdate, db: Session = Depends(
 
 
 @router.delete("/events/{event_id}", summary="이벤트 삭제")
-def delete_event(event_id: int, db: Session = Depends(get_db)):
+def delete_event(
+    event_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     event = db.query(SessionEvent).filter(SessionEvent.id == event_id).first()
     if not event:
         raise HTTPException(404, "이벤트를 찾을 수 없습니다")
-    session = db.query(RoastingSession).filter(RoastingSession.id == event.session_id).first()
-    if session and session.is_confirmed:
+    session = _get_owned_session(event.session_id, current_user, db)
+    if session.is_confirmed:
         raise HTTPException(400, "확정된 세션의 이벤트는 삭제할 수 없습니다")
     if event.event_type == "END":
         raise HTTPException(400, "종료 이벤트는 삭제할 수 없습니다")
 
     # FIRST_CRACK 삭제 시 develop_time 초기화
-    if event.event_type == "FIRST_CRACK" and session:
+    if event.event_type == "FIRST_CRACK":
         session.develop_time = None
 
     db.delete(event)
@@ -411,10 +481,14 @@ def confirm_session(
     session_id: int,
     force: bool = Query(False, description="재고 부족 시 강제 확정"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     session = db.query(RoastingSession).options(
         joinedload(RoastingSession.recipe),
-    ).filter(RoastingSession.id == session_id).first()
+    ).filter(
+        RoastingSession.id == session_id,
+        *_session_scope(current_user),
+    ).first()
     if not session:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     if session.is_confirmed:
@@ -486,16 +560,20 @@ def confirm_session(
 # ── 직전 배치 조회 (같은 로스터기) ──
 
 @router.get("/sessions/{session_id}/previous-logs", summary="직전 배치 온도 로그")
-def get_previous_session_logs(session_id: int, db: Session = Depends(get_db)):
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+def get_previous_session_logs(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = _get_owned_session(session_id, current_user, db)
 
+    # 직전 배치는 세션 소유자 본인 것만 (admin이 남의 세션을 볼 때도 그 사용자의 직전 배치를 보여줌)
     prev_session = db.query(RoastingSession).filter(
         RoastingSession.roaster_id == session.roaster_id,
         RoastingSession.date == session.date,
         RoastingSession.id < session.id,
         RoastingSession.ended_at.isnot(None),
+        RoastingSession.user_id == session.user_id,
     ).order_by(RoastingSession.id.desc()).first()
 
     if not prev_session:
@@ -520,16 +598,26 @@ def get_previous_session_logs(session_id: int, db: Session = Depends(get_db)):
 # ── 생산 계획 (당일) ──
 
 @router.get("/plans", summary="당일 생산 계획 조회")
-def get_plans(plan_date: date_type = Query(None), db: Session = Depends(get_db)):
+def get_plans(
+    plan_date: date_type = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     d = plan_date or datetime.now(KST).date()
-    # 지난 날짜 계획 자동 삭제 (오늘 기준)
+    # 지난 날짜 계획 자동 삭제 (admin은 전체, 일반 사용자는 본인 소유만, 오늘 기준)
     today = datetime.now(KST).date()
-    db.query(RoastingPlan).filter(RoastingPlan.date < today).delete()
+    db.query(RoastingPlan).filter(
+        RoastingPlan.date < today,
+        *_plan_scope(current_user),
+    ).delete(synchronize_session=False)
     db.commit()
     plans = db.query(RoastingPlan).options(
         joinedload(RoastingPlan.roaster),
         joinedload(RoastingPlan.recipe),
-    ).filter(RoastingPlan.date == d).order_by(RoastingPlan.sort_order, RoastingPlan.id).all()
+    ).filter(
+        RoastingPlan.date == d,
+        *_plan_scope(current_user),
+    ).order_by(RoastingPlan.sort_order, RoastingPlan.id).all()
     return [{
         "id": p.id,
         "date": str(p.date),
@@ -549,26 +637,30 @@ def add_plan(
     batch_count: int = Query(..., ge=1),
     plan_date: date_type = Query(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     d = plan_date or datetime.now(KST).date()
     existing = db.query(RoastingPlan).filter(
         RoastingPlan.date == d,
         RoastingPlan.roaster_id == roaster_id,
         RoastingPlan.recipe_id == recipe_id,
+        RoastingPlan.user_id == current_user.id,
     ).first()
     if existing:
         existing.batch_count = batch_count
         db.commit()
         return {"id": existing.id, "message": "계획 업데이트"}
-    # 새 계획은 당일 계획 맨 끝에 배치
+    # 새 계획은 내 당일 계획 맨 끝에 배치
     max_order = db.query(func.max(RoastingPlan.sort_order)).filter(
-        RoastingPlan.date == d
+        RoastingPlan.date == d,
+        RoastingPlan.user_id == current_user.id,
     ).scalar()
     next_order = (max_order or 0) + 1
     plan = RoastingPlan(
         date=d,
         roaster_id=roaster_id,
         recipe_id=recipe_id,
+        user_id=current_user.id,
         batch_count=batch_count,
         sort_order=next_order,
     )
@@ -583,12 +675,14 @@ def reorder_plans(
     ids: list[int] = Body(..., embed=False),
     plan_date: date_type = Query(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """전달받은 ID 목록 순서대로 sort_order 재할당."""
+    """전달받은 ID 목록 순서대로 sort_order 재할당 (본인 소유만)."""
     d = plan_date or datetime.now(KST).date()
     plans = db.query(RoastingPlan).filter(
         RoastingPlan.date == d,
         RoastingPlan.id.in_(ids),
+        *_plan_scope(current_user),
     ).all()
     plan_map = {p.id: p for p in plans}
     if len(plan_map) != len(ids):
@@ -600,8 +694,15 @@ def reorder_plans(
 
 
 @router.delete("/plans/{plan_id}", summary="생산 계획 삭제")
-def delete_plan(plan_id: int, db: Session = Depends(get_db)):
-    plan = db.query(RoastingPlan).filter(RoastingPlan.id == plan_id).first()
+def delete_plan(
+    plan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    plan = db.query(RoastingPlan).filter(
+        RoastingPlan.id == plan_id,
+        *_plan_scope(current_user),
+    ).first()
     if not plan:
         raise HTTPException(404, "계획을 찾을 수 없습니다")
     db.delete(plan)
@@ -617,11 +718,10 @@ def upsert_heat_slot(
     slot_index: int,
     data: HeatSlotUpsert,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    # 세션 존재 확인
-    session = db.query(RoastingSession).filter(RoastingSession.id == session_id).first()
-    if not session:
-        raise HTTPException(404, "세션을 찾을 수 없습니다")
+    # 세션 소유자 확인
+    _get_owned_session(session_id, current_user, db)
     if slot_index < 1:
         raise HTTPException(400, "slot_index는 1 이상이어야 합니다")
 
@@ -659,7 +759,9 @@ def delete_heat_slot(
     session_id: int,
     slot_index: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    _get_owned_session(session_id, current_user, db)
     existing = db.query(SessionHeatSlot).filter(
         SessionHeatSlot.session_id == session_id,
         SessionHeatSlot.slot_index == slot_index,
@@ -674,16 +776,25 @@ def delete_heat_slot(
 # ── 로스팅 DB 초기화 ──
 
 @router.delete("/reset", summary="로스팅 데이터 초기화")
-def reset_roasting_data(db: Session = Depends(get_db)):
-    """로스팅 관련 4개 테이블만 초기화 (기존 RoastLab 데이터 영향 없음)"""
-    db.query(SessionHeatSlot).delete()
-    db.query(SessionEvent).delete()
-    db.query(SessionLog).delete()
-    db.query(RoastingSession).delete()
-    db.query(RoastingPlan).delete()
-    db.query(Operator).delete()
+def reset_roasting_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """본인 소유 로스팅 세션/계획과 하위 로그·이벤트·슬롯만 초기화.
+    다른 사용자 데이터 및 공용 담당자(Operator) 목록은 유지."""
+    my_session_ids = [
+        row.id for row in db.query(RoastingSession.id)
+        .filter(RoastingSession.user_id == current_user.id)
+        .all()
+    ]
+    if my_session_ids:
+        db.query(SessionHeatSlot).filter(SessionHeatSlot.session_id.in_(my_session_ids)).delete(synchronize_session=False)
+        db.query(SessionEvent).filter(SessionEvent.session_id.in_(my_session_ids)).delete(synchronize_session=False)
+        db.query(SessionLog).filter(SessionLog.session_id.in_(my_session_ids)).delete(synchronize_session=False)
+        db.query(RoastingSession).filter(RoastingSession.id.in_(my_session_ids)).delete(synchronize_session=False)
+    db.query(RoastingPlan).filter(RoastingPlan.user_id == current_user.id).delete(synchronize_session=False)
     db.commit()
-    logger.info("[로스팅] 데이터 초기화 완료")
+    logger.info(f"[로스팅] 데이터 초기화 완료 (user={current_user.username})")
     return {"message": "로스팅 데이터가 초기화되었습니다"}
 
 
