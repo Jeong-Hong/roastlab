@@ -717,6 +717,9 @@ async function toggleTodoDone(id, isDone) {
 }
 
 async function deleteTodo(id) {
+    const item = _todoData.find(t => t.id === id);
+    const label = item ? `"${item.content}"` : '이 할 일';
+    if (!confirm(`${label}을(를) 삭제하시겠습니까?`)) return;
     try {
         await api(`/api/todos/${id}`, { method: 'DELETE' });
         loadTodos();
