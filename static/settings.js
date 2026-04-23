@@ -841,8 +841,89 @@ document.addEventListener('dragend', () => {
     document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
 });
 
-function openDayPopover(_date, _cell) {
-    // Task 15에서 구현
+function openDayPopover(date, cell) {
+    // 이미 열려있으면 닫기
+    const existing = document.querySelector('.cal-popover');
+    if (existing) existing.remove();
+
+    const items = _todoData.filter(t => t.scheduled_date === date);
+    const today0 = startOfToday();
+    const d = parseYmd(date);
+    const isPast = d < today0;
+
+    const pop = document.createElement('div');
+    pop.className = 'cal-popover';
+    const label = `${d.getMonth() + 1}/${d.getDate()}`;
+    pop.innerHTML = `
+        <div style="font-size:12px;font-weight:600;color:var(--gold);margin-bottom:8px">${label} 할 일 (${items.length})</div>
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+            <input type="text" class="cal-popover-input" placeholder="추가..." style="flex:1;padding:4px 8px;background:var(--bg-input);border:1px solid var(--border);border-radius:4px;color:var(--text-primary);font-size:12px">
+        </div>
+        <div class="cal-popover-list">
+            ${items.map(t => {
+                const overdue = isPast && !t.is_done ? ' overdue' : '';
+                return `
+                    <div class="cal-chip${t.is_done ? ' done' : ''}${overdue}" data-id="${t.id}" style="margin-bottom:4px;padding:4px 6px">
+                        <input type="checkbox" ${t.is_done ? 'checked' : ''} data-id="${t.id}" class="chip-check">
+                        <span class="chip-text" data-id="${t.id}" style="flex:1">${escapeHtml(t.content)}</span>
+                        <button class="btn-icon" data-action="delete" data-id="${t.id}" style="font-size:11px;padding:0 4px;color:var(--error)">✕</button>
+                    </div>`;
+            }).join('')}
+        </div>
+    `;
+    document.body.appendChild(pop);
+
+    // 셀 기준 위치 고정
+    const rect = cell.getBoundingClientRect();
+    pop.style.left = `${rect.left + window.scrollX}px`;
+    pop.style.top = `${rect.bottom + window.scrollY + 4}px`;
+
+    // 이벤트: 입력 추가
+    const input = pop.querySelector('.cal-popover-input');
+    input.focus();
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            const content = input.value.trim();
+            if (!content) return;
+            api('/api/todos/', {
+                method: 'POST',
+                body: JSON.stringify({ content, scheduled_date: date })
+            }).then(() => { pop.remove(); loadTodos(); });
+        } else if (e.key === 'Escape') {
+            pop.remove();
+        }
+    });
+
+    // 체크/삭제/편집 이벤트
+    pop.querySelectorAll('.chip-check').forEach(cb => {
+        cb.addEventListener('change', e => {
+            toggleTodoDone(Number(e.target.dataset.id), e.target.checked);
+            pop.remove();
+        });
+    });
+    pop.querySelectorAll('[data-action="delete"]').forEach(btn => {
+        btn.addEventListener('click', e => {
+            e.stopPropagation();
+            deleteTodo(Number(btn.dataset.id));
+            pop.remove();
+        });
+    });
+    pop.querySelectorAll('.chip-text').forEach(sp => {
+        sp.addEventListener('click', e => {
+            e.stopPropagation();
+            editChipInline(Number(e.target.dataset.id), e.target);
+        });
+    });
+
+    // 바깥 클릭 시 닫힘
+    setTimeout(() => {
+        document.addEventListener('click', function closePop(ev) {
+            if (!pop.contains(ev.target)) {
+                pop.remove();
+                document.removeEventListener('click', closePop);
+            }
+        });
+    }, 0);
 }
 
 function shiftTodoMonth(delta) {
