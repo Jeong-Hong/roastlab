@@ -18,12 +18,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+# 모델 import → Base에 테이블 메타데이터 등록
+import models  # noqa: F401
 from backup import create_backup, list_backups, start_daily_backup_scheduler
 from config import settings as app_settings
 from database import Base, engine
-
-# 모델 import → Base에 테이블 메타데이터 등록
-import models  # noqa: F401
 
 # 테이블 자동 생성
 Base.metadata.create_all(bind=engine)
@@ -211,6 +210,7 @@ async def lifespan(app: FastAPI):
     import os
     if not os.environ.get("TESTING"):
         import secrets
+
         from auth import hash_password
         from database import SessionLocal
         from models import User
@@ -273,9 +273,11 @@ async def jwt_auth_middleware(request: Request, call_next):
 
     # /api/* 경로: JWT 토큰 필수
     if path.startswith("/api/"):
+        from jose import JWTError
+        from jose import jwt as jose_jwt
+
         from auth import is_path_allowed_for_user
         from cache import cache_get, cache_set
-        from jose import JWTError, jwt as jose_jwt
         from models import User
 
         auth_header = request.headers.get("Authorization", "")
