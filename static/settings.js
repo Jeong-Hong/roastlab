@@ -766,9 +766,80 @@ function openCellInlineInput(cell, date) {
     input.focus();
 }
 
-function attachDragEvents(_el) {
-    // Task 13에서 구현
+function attachDragEvents(container) {
+    if (!container) return;
+
+    // chip 드래그 소스 (달력/미지정 공용)
+    container.querySelectorAll('.cal-chip').forEach(chip => {
+        chip.addEventListener('dragstart', e => {
+            _draggedTodoId = Number(chip.dataset.id);
+            e.dataTransfer.setData('text/plain', String(_draggedTodoId));
+            e.dataTransfer.effectAllowed = 'move';
+            chip.classList.add('dragging');
+        });
+        chip.addEventListener('dragend', () => {
+            chip.classList.remove('dragging');
+            _draggedTodoId = null;
+            document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+        });
+    });
+
+    // 드롭 타겟 (달력 셀)
+    container.querySelectorAll('.cal-cell').forEach(cell => {
+        cell.addEventListener('dragover', e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            cell.classList.add('drop-target');
+        });
+        cell.addEventListener('dragleave', e => {
+            if (!cell.contains(e.relatedTarget)) cell.classList.remove('drop-target');
+        });
+        cell.addEventListener('drop', e => {
+            e.preventDefault();
+            cell.classList.remove('drop-target');
+            const id = Number(e.dataTransfer.getData('text/plain') || _draggedTodoId);
+            if (!id) return;
+            const newDate = cell.dataset.date;
+            applyTodoReschedule(id, newDate);
+        });
+    });
+
+    // 드롭 타겟 (미지정 패널) — container 자체가 패널인 경우
+    if (container.classList && container.classList.contains('unscheduled-panel')) {
+        container.addEventListener('dragover', e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            container.classList.add('drop-target');
+        });
+        container.addEventListener('dragleave', e => {
+            if (!container.contains(e.relatedTarget)) container.classList.remove('drop-target');
+        });
+        container.addEventListener('drop', e => {
+            e.preventDefault();
+            container.classList.remove('drop-target');
+            const id = Number(e.dataTransfer.getData('text/plain') || _draggedTodoId);
+            if (!id) return;
+            applyTodoReschedule(id, null);
+        });
+    }
 }
+
+function applyTodoReschedule(id, newDate) {
+    const item = _todoData.find(t => t.id === id);
+    if (!item) return;
+    const current = item.scheduled_date || null;
+    if (current === newDate) return;  // 같은 날짜 드롭 → 무시
+    api(`/api/todos/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ scheduled_date: newDate })
+    }).then(() => loadTodos()).catch(() => loadTodos());
+}
+
+// 드래그 중 페이지 이탈/탭 전환 대비 글로벌 클린업
+document.addEventListener('dragend', () => {
+    document.querySelectorAll('.drop-target').forEach(el => el.classList.remove('drop-target'));
+    document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+});
 
 function openDayPopover(_date, _cell) {
     // Task 15에서 구현
