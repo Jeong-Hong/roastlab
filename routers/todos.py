@@ -32,8 +32,7 @@ def create_todo(payload: TodoCreate, db: Session = Depends(get_db)):
     db.flush()
     detail = f'할 일 추가: "{payload.content}"'
     if payload.scheduled_date is not None:
-        _d = payload.scheduled_date
-        detail += f" (예정일 {_d.month}/{_d.day})"
+        detail += f" (예정일 {payload.scheduled_date.isoformat()})"
     db.add(AuditLog(
         entity_type="todo", entity_id=item.id,
         entity_name=payload.content[:80],
