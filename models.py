@@ -351,6 +351,7 @@ class TodoItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     content = Column(Text, nullable=False)
     is_done = Column(Boolean, default=False)
+    scheduled_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.now, server_default=func.now())
 
 
