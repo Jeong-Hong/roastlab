@@ -64,3 +64,39 @@ class TestTodoCRUD:
         }, headers=HEADERS)
         assert resp.status_code == 201
         assert resp.json()["scheduled_date"] is None
+
+    def test_put_change_scheduled_date(self, client):
+        created = client.post("/api/todos/", json={
+            "content": "날짜 변경",
+            "scheduled_date": "2026-05-01",
+        }, headers=HEADERS).json()
+        resp = client.put(f"/api/todos/{created['id']}", json={
+            "scheduled_date": "2026-05-03",
+        }, headers=HEADERS)
+        assert resp.status_code == 200
+        assert resp.json()["scheduled_date"] == "2026-05-03"
+
+    def test_put_clear_scheduled_date_with_explicit_null(self, client):
+        created = client.post("/api/todos/", json={
+            "content": "미지정으로",
+            "scheduled_date": "2026-05-01",
+        }, headers=HEADERS).json()
+        resp = client.put(f"/api/todos/{created['id']}", json={
+            "scheduled_date": None,
+        }, headers=HEADERS)
+        assert resp.status_code == 200
+        assert resp.json()["scheduled_date"] is None
+
+    def test_put_preserves_scheduled_date_when_key_absent(self, client):
+        created = client.post("/api/todos/", json={
+            "content": "날짜 유지",
+            "scheduled_date": "2026-05-01",
+        }, headers=HEADERS).json()
+        # content만 수정, scheduled_date 키는 아예 보내지 않음
+        resp = client.put(f"/api/todos/{created['id']}", json={
+            "content": "제목만 바꿈",
+        }, headers=HEADERS)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["content"] == "제목만 바꿈"
+        assert data["scheduled_date"] == "2026-05-01"

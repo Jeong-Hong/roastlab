@@ -45,11 +45,14 @@ def create_todo(payload: TodoCreate, db: Session = Depends(get_db)):
 
 @router.put("/{todo_id}", response_model=TodoResponse, summary="할 일 수정")
 def update_todo(todo_id: int, payload: TodoUpdate, db: Session = Depends(get_db)):
-    """할 일 수정 (내용 또는 완료 상태)"""
+    """할 일 수정 (내용, 완료 상태, 예정일)"""
     item = db.get(TodoItem, todo_id)
     if not item:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다")
-    if payload.content is not None and payload.content != item.content:
+
+    fields_set = payload.model_fields_set
+
+    if "content" in fields_set and payload.content is not None and payload.content != item.content:
         old_content = item.content
         item.content = payload.content
         db.add(AuditLog(
@@ -57,7 +60,8 @@ def update_todo(todo_id: int, payload: TodoUpdate, db: Session = Depends(get_db)
             entity_name=payload.content[:80],
             action="update", detail=f'할 일 수정: "{old_content}" → "{payload.content}"',
         ))
-    if payload.is_done is not None:
+
+    if "is_done" in fields_set and payload.is_done is not None:
         old_done = item.is_done
         item.is_done = payload.is_done
         if old_done != payload.is_done:
@@ -68,6 +72,27 @@ def update_todo(todo_id: int, payload: TodoUpdate, db: Session = Depends(get_db)
                 entity_name=item.content[:80],
                 action=action, detail=f'할 일 {label}: "{item.content}"',
             ))
+
+    if "scheduled_date" in fields_set:
+        old_date = item.scheduled_date
+        new_date = payload.scheduled_date
+        if old_date != new_date:
+            item.scheduled_date = new_date
+            if new_date is None:
+                detail = f'할 일 미지정으로 이동: "{item.content}"'
+            elif old_date is None:
+                detail = f'할 일 예정일 설정: "{item.content}" → {new_date.isoformat()}'
+            else:
+                detail = (
+                    f'할 일 예정일 변경: "{item.content}" '
+                    f"{old_date.isoformat()} → {new_date.isoformat()}"
+                )
+            db.add(AuditLog(
+                entity_type="todo", entity_id=item.id,
+                entity_name=item.content[:80],
+                action="schedule", detail=detail,
+            ))
+
     db.commit()
     db.refresh(item)
     return item
