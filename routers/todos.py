@@ -26,14 +26,18 @@ def get_todos(db: Session = Depends(get_db)):
 
 @router.post("/", response_model=TodoResponse, status_code=201, summary="할 일 추가")
 def create_todo(payload: TodoCreate, db: Session = Depends(get_db)):
-    """할 일 추가"""
-    item = TodoItem(content=payload.content)
+    """할 일 추가 (선택: 예정일)"""
+    item = TodoItem(content=payload.content, scheduled_date=payload.scheduled_date)
     db.add(item)
     db.flush()
+    detail = f'할 일 추가: "{payload.content}"'
+    if payload.scheduled_date is not None:
+        _d = payload.scheduled_date
+        detail += f" (예정일 {_d.month}/{_d.day})"
     db.add(AuditLog(
         entity_type="todo", entity_id=item.id,
         entity_name=payload.content[:80],
-        action="create", detail=f'할 일 추가: "{payload.content}"',
+        action="create", detail=detail,
     ))
     db.commit()
     db.refresh(item)

@@ -48,3 +48,19 @@ class TestTodoCRUD:
     def test_delete_todo_not_found(self, client):
         resp = client.delete("/api/todos/99999", headers=HEADERS)
         assert resp.status_code == 404
+
+    def test_create_todo_with_scheduled_date(self, client):
+        resp = client.post("/api/todos/", json={
+            "content": "예정된 할 일",
+            "scheduled_date": "2026-05-01",
+        }, headers=HEADERS)
+        assert resp.status_code == 201
+        data = resp.json()
+        assert data["scheduled_date"] == "2026-05-01"
+
+    def test_create_todo_without_scheduled_date(self, client):
+        resp = client.post("/api/todos/", json={
+            "content": "미지정 할 일",
+        }, headers=HEADERS)
+        assert resp.status_code == 201
+        assert resp.json()["scheduled_date"] is None
