@@ -490,109 +490,181 @@ function hideMpTooltip() {
 
 
 // ============================================
-// To-Do 리스트  (대시보드 카드)
+// To-Do 달력 (대시보드)
 // ============================================
-async function loadTodos() {
-    try {
-        const data = await api('/api/todos/');
-        const listEl = document.getElementById('todoList');
-        const emptyEl = document.getElementById('todoEmpty');
-        const countEl = document.getElementById('todoCount');
-
-        const pending = data.filter(t => !t.is_done).length;
-        countEl.textContent = data.length === 0 ? '0건' : pending > 0 ? `${pending}건 남음` : '모두 완료';
-
-        if (data.length === 0) {
-            listEl.innerHTML = '';
-            emptyEl.style.display = 'block';
-            return;
-        }
-        emptyEl.style.display = 'none';
-
-        listEl.innerHTML = data.map(t => {
-            const created = new Date(t.created_at);
-            const now = new Date();
-            const diffDays = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(created.getFullYear(), created.getMonth(), created.getDate())) / 86400000);
-            const dateStr = `${created.getMonth() + 1}/${created.getDate()}`;
-            const elapsed = diffDays === 0 ? '오늘' : `D+${diffDays}`;
-            const elapsedColor = diffDays >= 7 ? 'var(--error)' : diffDays >= 3 ? 'var(--warning)' : 'var(--text-muted)';
-            return `
-            <div class="todo-item ${t.is_done ? 'done' : ''}" data-id="${t.id}">
-                <input type="checkbox" ${t.is_done ? 'checked' : ''}
-                    onchange="toggleTodo(${t.id}, this.checked)"
-                    style="cursor:pointer;width:16px;height:16px;accent-color:var(--gold);flex-shrink:0">
-                <span class="todo-text" ondblclick="editTodoInline(${t.id}, this)"
-                    style="flex:1;font-size:13px;color:${t.is_done ? 'var(--text-muted)' : 'var(--text-primary)'};${t.is_done ? 'text-decoration:line-through;' : ''}cursor:default;word-break:break-word">${escapeHtml(t.content)}</span>
-                <span style="font-size:11px;color:${elapsedColor};flex-shrink:0;white-space:nowrap" title="${created.getFullYear()}년 ${created.getMonth() + 1}월 ${created.getDate()}일 등록">${dateStr} · ${elapsed}</span>
-                <div class="todo-actions" style="display:flex;gap:2px;flex-shrink:0;opacity:0;transition:opacity 0.15s">
-                    <button class="btn-icon" onclick="editTodoInline(${t.id}, this.parentElement.previousElementSibling.previousElementSibling)" title="수정"
-                        style="font-size:12px;padding:2px 4px;color:var(--text-muted)">✏</button>
-                    <button class="btn-icon" onclick="deleteTodo(${t.id})" title="삭제"
-                        style="font-size:12px;padding:2px 4px;color:var(--error)">✕</button>
-                </div>
-            </div>`;
-        }).join('');
-    } catch (e) { /* api에서 toast */ }
-}
+let _todoData = [];
+let _todoViewMonth = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); })();
+let _draggedTodoId = null;
 
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 
-async function addTodo() {
+function fmtYmd(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dd}`;
+}
+
+function parseYmd(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+}
+
+function startOfToday() {
+    const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate());
+}
+
+async function loadTodos() {
+    try {
+        _todoData = await api('/api/todos/');
+        renderCalendar();
+        renderUnscheduled();
+        updateTodoCount();
+    } catch (e) { /* api에서 토스트 */ }
+}
+
+function updateTodoCount() {
+    const countEl = document.getElementById('todoCount');
+    if (!countEl) return;
+    const pending = _todoData.filter(t => !t.is_done).length;
+    countEl.textContent = _todoData.length === 0 ? '0건' : pending > 0 ? `${pending}건 남음` : '모두 완료';
+}
+
+function renderCalendar() {
+    const el = document.getElementById('todoCalendar');
+    if (!el) return;
+
+    const y = _todoViewMonth.getFullYear();
+    const m = _todoViewMonth.getMonth();
+    const monthLabel = document.getElementById('todoMonthLabel');
+    if (monthLabel) monthLabel.textContent = `${y}년 ${m + 1}월`;
+
+    // 6주 그리드: 월 1일이 시작되는 요일부터 42칸
+    const firstDow = new Date(y, m, 1).getDay();
+    const gridStart = new Date(y, m, 1 - firstDow);
+    const today0 = startOfToday();
+
+    // 날짜별 할 일 맵
+    const byDate = new Map();
+    _todoData.forEach(t => {
+        if (t.scheduled_date) {
+            const list = byDate.get(t.scheduled_date) || [];
+            list.push(t);
+            byDate.set(t.scheduled_date, list);
+        }
+    });
+
+    // 요일 헤더 + 그리드
+    const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+    let html = '<div class="cal-weekday-header">';
+    weekdays.forEach((w, i) => {
+        const cls = i === 0 ? 'sun' : i === 6 ? 'sat' : '';
+        html += `<div class="${cls}">${w}</div>`;
+    });
+    html += '</div><div class="cal-grid">';
+
+    for (let i = 0; i < 42; i++) {
+        const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+        const ymd = fmtYmd(d);
+        const isOtherMonth = d.getMonth() !== m;
+        const isToday = d.getTime() === today0.getTime();
+        const dow = d.getDay();
+        const dayCls = dow === 0 ? 'sun' : dow === 6 ? 'sat' : '';
+        const classes = ['cal-cell'];
+        if (isOtherMonth) classes.push('other-month');
+        if (isToday) classes.push('today');
+
+        const items = byDate.get(ymd) || [];
+        const visible = items.slice(0, 3);
+        const extra = items.length - visible.length;
+
+        let chips = visible.map(t => renderChip(t, d < today0)).join('');
+        if (extra > 0) {
+            chips += `<span class="cal-more" data-date="${ymd}">+${extra} 더보기</span>`;
+        }
+
+        html += `<div class="${classes.join(' ')}" data-date="${ymd}">
+            <div class="cal-day-num ${dayCls}">${d.getDate()}</div>
+            ${chips}
+        </div>`;
+    }
+    html += '</div>';
+    el.innerHTML = html;
+
+    wireCalendarEvents();
+}
+
+function renderChip(t, isPastDate) {
+    const overdue = isPastDate && !t.is_done ? ' overdue' : '';
+    const done = t.is_done ? ' done' : '';
+    return `<div class="cal-chip${done}${overdue}" draggable="true" data-id="${t.id}">
+        <input type="checkbox" ${t.is_done ? 'checked' : ''} data-id="${t.id}" class="chip-check">
+        <span class="chip-text" data-id="${t.id}">${escapeHtml(t.content)}</span>
+    </div>`;
+}
+
+function renderUnscheduled() {
+    const listEl = document.getElementById('unscheduledList');
+    const emptyEl = document.getElementById('unscheduledEmpty');
+    if (!listEl) return;
+    const items = _todoData.filter(t => !t.scheduled_date);
+    if (items.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.style.display = 'block';
+        return;
+    }
+    emptyEl.style.display = 'none';
+    listEl.innerHTML = items.map(t => `
+        <div class="cal-chip${t.is_done ? ' done' : ''}" draggable="true" data-id="${t.id}" style="margin-bottom:4px;padding:6px 8px;font-size:12px">
+            <input type="checkbox" ${t.is_done ? 'checked' : ''} data-id="${t.id}" class="chip-check">
+            <span class="chip-text" data-id="${t.id}" style="flex:1">${escapeHtml(t.content)}</span>
+            <button class="btn-icon" data-action="delete" data-id="${t.id}" title="삭제" style="font-size:11px;padding:0 4px;color:var(--error)">✕</button>
+        </div>
+    `).join('');
+    wireUnscheduledEvents();
+}
+
+function wireCalendarEvents() {
+    // Task 12에서 구현
+}
+
+function wireUnscheduledEvents() {
+    // Task 12에서 구현
+}
+
+function attachDragEvents(_el) {
+    // Task 13에서 구현
+}
+
+function openDayPopover(_date, _cell) {
+    // Task 15에서 구현
+}
+
+function shiftTodoMonth(delta) {
+    const y = _todoViewMonth.getFullYear();
+    const m = _todoViewMonth.getMonth() + delta;
+    _todoViewMonth = new Date(y, m, 1);
+    renderCalendar();
+}
+
+function goTodoToday() {
+    const n = new Date();
+    _todoViewMonth = new Date(n.getFullYear(), n.getMonth(), 1);
+    renderCalendar();
+}
+
+async function addUnscheduledTodo() {
     const input = document.getElementById('todoInput');
     const content = input.value.trim();
     if (!content) return;
     try {
-        await api('/api/todos/', {
-            method: 'POST',
-            body: JSON.stringify({ content })
-        });
+        await api('/api/todos/', { method: 'POST', body: JSON.stringify({ content }) });
         input.value = '';
-        loadTodos();
-    } catch (e) { }
-}
-
-async function toggleTodo(id, isDone) {
-    try {
-        await api(`/api/todos/${id}`, {
-            method: 'PUT',
-            body: JSON.stringify({ is_done: isDone })
-        });
-        loadTodos();
-    } catch (e) { }
-}
-
-function editTodoInline(id, spanEl) {
-    if (spanEl.querySelector('input')) return; // 이미 편집 중
-    const current = spanEl.textContent;
-    spanEl.innerHTML = `<input type="text" value="${current.replace(/"/g, '&quot;')}"
-        style="width:100%;padding:4px 8px;background:var(--bg-input);border:1px solid var(--gold);border-radius:4px;color:var(--text-primary);font-size:13px"
-        onblur="saveTodoEdit(${id}, this)"
-        onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.dataset.cancel='1';this.blur();}">`;
-    const inp = spanEl.querySelector('input');
-    inp.focus();
-    inp.select();
-}
-
-async function saveTodoEdit(id, inputEl) {
-    if (inputEl.dataset.cancel === '1') { loadTodos(); return; }
-    const content = inputEl.value.trim();
-    if (!content) { loadTodos(); return; }
-    try {
-        await api(`/api/todos/${id}`, {
-            method: 'PUT',
-            body: JSON.stringify({ content })
-        });
-        loadTodos();
-    } catch (e) { }
-}
-
-async function deleteTodo(id) {
-    try {
-        await api(`/api/todos/${id}`, { method: 'DELETE' });
         loadTodos();
     } catch (e) { }
 }
