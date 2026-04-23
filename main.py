@@ -148,6 +148,19 @@ def _ensure_columns():
             cursor.execute("CREATE INDEX IF NOT EXISTS ix_roasting_plans_user_id ON roasting_plans(user_id)")
             conn.commit()
 
+    # todo_items.scheduled_date (달력 기능)
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_items'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(todo_items)")
+        todo_cols = [col[1] for col in cursor.fetchall()]
+        if 'scheduled_date' not in todo_cols:
+            cursor.execute("ALTER TABLE todo_items ADD COLUMN scheduled_date DATE")
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_todos_scheduled_date "
+                "ON todo_items(scheduled_date)"
+            )
+            conn.commit()
+
     conn.close()
 
 _ensure_columns()
