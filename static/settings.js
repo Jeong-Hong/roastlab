@@ -605,6 +605,7 @@ function renderChip(t, isPastDate) {
     return `<div class="cal-chip${done}${overdue}" draggable="true" data-id="${t.id}">
         <input type="checkbox" ${t.is_done ? 'checked' : ''} data-id="${t.id}" class="chip-check">
         <span class="chip-text" data-id="${t.id}">${escapeHtml(t.content)}</span>
+        <button class="cal-chip-del" data-action="delete" data-id="${t.id}" title="삭제" draggable="false">✕</button>
     </div>`;
 }
 
@@ -647,6 +648,14 @@ function wireCalendarEvents() {
         sp.addEventListener('click', e => {
             e.stopPropagation();
             editChipInline(Number(e.target.dataset.id), e.target);
+        });
+    });
+
+    // chip 삭제 버튼
+    root.querySelectorAll('[data-action="delete"]').forEach(btn => {
+        btn.addEventListener('click', e => {
+            e.stopPropagation();
+            deleteTodo(Number(btn.dataset.id));
         });
     });
 

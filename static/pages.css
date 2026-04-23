@@ -520,6 +520,20 @@ span.flatpickr-weekday {
     width: 11px; height: 11px; accent-color: var(--gold); cursor: pointer; flex-shrink: 0;
 }
 
+.cal-chip-del {
+    border: none;
+    background: transparent;
+    color: var(--error);
+    cursor: pointer;
+    font-size: 10px;
+    padding: 0 2px;
+    margin-left: auto;
+    opacity: 0;
+    transition: opacity 0.12s;
+    flex-shrink: 0;
+}
+.cal-chip:hover .cal-chip-del { opacity: 1; }
+
 .cal-more {
     font-size: 10px;
     color: var(--text-muted);
