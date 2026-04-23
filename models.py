@@ -351,6 +351,8 @@ class TodoItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     content = Column(Text, nullable=False)
     is_done = Column(Boolean, default=False)
+    # 인덱스는 _ensure_columns() 마이그레이션의 idx_todos_scheduled_date로 관리 (index=True 금지)
+    scheduled_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.now, server_default=func.now())
 
 

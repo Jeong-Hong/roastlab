@@ -18,12 +18,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+# 모델 import → Base에 테이블 메타데이터 등록
+import models  # noqa: F401
 from backup import create_backup, list_backups, start_daily_backup_scheduler
 from config import settings as app_settings
 from database import Base, engine
-
-# 모델 import → Base에 테이블 메타데이터 등록
-import models  # noqa: F401
 
 # 테이블 자동 생성
 Base.metadata.create_all(bind=engine)
@@ -148,6 +147,19 @@ def _ensure_columns():
             cursor.execute("CREATE INDEX IF NOT EXISTS ix_roasting_plans_user_id ON roasting_plans(user_id)")
             conn.commit()
 
+    # todo_items.scheduled_date (달력 기능)
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='todo_items'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(todo_items)")
+        todo_cols = [col[1] for col in cursor.fetchall()]
+        if 'scheduled_date' not in todo_cols:
+            cursor.execute("ALTER TABLE todo_items ADD COLUMN scheduled_date DATE")
+            cursor.execute(
+                "CREATE INDEX IF NOT EXISTS idx_todos_scheduled_date "
+                "ON todo_items(scheduled_date)"
+            )
+            conn.commit()
+
     conn.close()
 
 _ensure_columns()
@@ -198,6 +210,7 @@ async def lifespan(app: FastAPI):
     import os
     if not os.environ.get("TESTING"):
         import secrets
+
         from auth import hash_password
         from database import SessionLocal
         from models import User
@@ -260,9 +273,11 @@ async def jwt_auth_middleware(request: Request, call_next):
 
     # /api/* 경로: JWT 토큰 필수
     if path.startswith("/api/"):
+        from jose import JWTError
+        from jose import jwt as jose_jwt
+
         from auth import is_path_allowed_for_user
         from cache import cache_get, cache_set
-        from jose import JWTError, jwt as jose_jwt
         from models import User
 
         auth_header = request.headers.get("Authorization", "")
