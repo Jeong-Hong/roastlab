@@ -630,11 +630,140 @@ function renderUnscheduled() {
 }
 
 function wireCalendarEvents() {
-    // Task 12에서 구현
+    const root = document.getElementById('todoCalendar');
+    if (!root) return;
+
+    // 체크박스
+    root.querySelectorAll('.chip-check').forEach(cb => {
+        cb.addEventListener('click', e => e.stopPropagation());
+        cb.addEventListener('change', e => {
+            const id = Number(e.target.dataset.id);
+            toggleTodoDone(id, e.target.checked);
+        });
+    });
+
+    // 인라인 편집 (chip 텍스트 클릭)
+    root.querySelectorAll('.chip-text').forEach(sp => {
+        sp.addEventListener('click', e => {
+            e.stopPropagation();
+            editChipInline(Number(e.target.dataset.id), e.target);
+        });
+    });
+
+    // 셀 빈 영역 클릭 → 그 날짜에 인라인 추가
+    root.querySelectorAll('.cal-cell').forEach(cell => {
+        cell.addEventListener('click', e => {
+            if (e.target !== cell && !e.target.classList.contains('cal-day-num')) return;
+            if (cell.classList.contains('other-month')) return;
+            const date = cell.dataset.date;
+            openCellInlineInput(cell, date);
+        });
+    });
+
+    // +N 더보기 → 팝오버 (Task 15에서 구현, 지금은 자리만)
+    root.querySelectorAll('.cal-more').forEach(el => {
+        el.addEventListener('click', e => {
+            e.stopPropagation();
+            openDayPopover(el.dataset.date, el.closest('.cal-cell'));
+        });
+    });
+
+    // 드래그 이벤트 (Task 13에서 구현)
+    attachDragEvents(root);
 }
 
 function wireUnscheduledEvents() {
-    // Task 12에서 구현
+    const root = document.getElementById('unscheduledList');
+    if (!root) return;
+
+    root.querySelectorAll('.chip-check').forEach(cb => {
+        cb.addEventListener('click', e => e.stopPropagation());
+        cb.addEventListener('change', e => {
+            const id = Number(e.target.dataset.id);
+            toggleTodoDone(id, e.target.checked);
+        });
+    });
+    root.querySelectorAll('.chip-text').forEach(sp => {
+        sp.addEventListener('click', e => {
+            e.stopPropagation();
+            editChipInline(Number(e.target.dataset.id), e.target);
+        });
+    });
+    root.querySelectorAll('[data-action="delete"]').forEach(btn => {
+        btn.addEventListener('click', e => {
+            e.stopPropagation();
+            deleteTodo(Number(btn.dataset.id));
+        });
+    });
+
+    // 패널 드롭 타겟 (Task 13)
+    attachDragEvents(document.querySelector('.unscheduled-panel'));
+}
+
+async function toggleTodoDone(id, isDone) {
+    try {
+        await api(`/api/todos/${id}`, { method: 'PUT', body: JSON.stringify({ is_done: isDone }) });
+        loadTodos();
+    } catch (e) { }
+}
+
+async function deleteTodo(id) {
+    try {
+        await api(`/api/todos/${id}`, { method: 'DELETE' });
+        loadTodos();
+    } catch (e) { }
+}
+
+function editChipInline(id, spanEl) {
+    if (spanEl.querySelector('input')) return;
+    const current = spanEl.textContent;
+    spanEl.innerHTML = `<input type="text" value="${current.replace(/"/g, '&quot;')}" class="cal-inline-input"
+        onblur="saveChipEdit(${id}, this)"
+        onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.dataset.cancel='1';this.blur();}">`;
+    const inp = spanEl.querySelector('input');
+    inp.focus();
+    inp.select();
+}
+
+async function saveChipEdit(id, inputEl) {
+    if (inputEl.dataset.cancel === '1') { loadTodos(); return; }
+    const content = inputEl.value.trim();
+    if (!content) { loadTodos(); return; }
+    try {
+        await api(`/api/todos/${id}`, { method: 'PUT', body: JSON.stringify({ content }) });
+        loadTodos();
+    } catch (e) { }
+}
+
+function openCellInlineInput(cell, date) {
+    // 이미 입력 중이면 스킵
+    if (cell.querySelector('.cal-inline-input')) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'cal-inline-input';
+    input.placeholder = '할 일...';
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+            const content = input.value.trim();
+            input.disabled = true;
+            if (content) {
+                api('/api/todos/', {
+                    method: 'POST',
+                    body: JSON.stringify({ content, scheduled_date: date })
+                }).then(() => loadTodos()).catch(() => loadTodos());
+            } else {
+                input.remove();
+            }
+        } else if (e.key === 'Escape') {
+            input.remove();
+        }
+    });
+    input.addEventListener('blur', () => {
+        // 엔터가 아니면 취소
+        setTimeout(() => { if (input.parentNode) input.remove(); }, 100);
+    });
+    cell.appendChild(input);
+    input.focus();
 }
 
 function attachDragEvents(_el) {
