@@ -44,6 +44,7 @@ class TodoCreate(BaseModel):
     scheduled_date: Optional[date] = Field(None, description="예정일 (YYYY-MM-DD), 생략 시 미지정")
 
 class TodoUpdate(BaseModel):
+    """부분 업데이트. 필드 생략 = 변경 없음, null 전송 = 값 비우기 (라우터에서 model_fields_set으로 구분)."""
     content: Optional[str] = Field(None, min_length=1, max_length=500)
     is_done: Optional[bool] = None
     scheduled_date: Optional[date] = Field(None, description="예정일. null 명시 시 미지정으로 이동")
