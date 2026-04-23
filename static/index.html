@@ -1083,9 +1083,13 @@
             </div>
             <div class="card">
                 <h3 class="card-title">생두별 재고 현황</h3>
-                <div style="margin-bottom:12px">
+                <div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
                     <input type="text" id="inventorySearch" placeholder="생두명, 공급업체로 검색..." oninput="filterInventory()"
                         style="width:100%;max-width:360px;padding:8px 14px;background:var(--card-bg);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:var(--text-primary);font-size:13px;">
+                    <select id="inventorySupplierFilter" onchange="filterInventory()"
+                        style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:13px;min-width:140px">
+                        <option value="">전체 공급업체</option>
+                    </select>
                 </div>
                 <table class="data-table" id="inventoryTable">
                     <thead>

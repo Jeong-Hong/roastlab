@@ -148,8 +148,9 @@ async function loadInventory() {
 
         tbody.innerHTML = data.items.map(item => {
             const stockClass = item.current_stock <= 0 ? 'color:var(--error);font-weight:600;' : '';
-            return `<tr>
-                <td>${item.supplier_name || '-'}</td>
+            const supplierName = item.supplier_name || '';
+            return `<tr data-supplier="${supplierName.replace(/"/g, '&quot;')}">
+                <td>${supplierName || '-'}</td>
                 <td>${item.green_bean_name}</td>
                 <td style="text-align:right">${formatNumber(item.price_per_kg || 0)}</td>
                 <td style="text-align:right">${item.previous_carryover.toLocaleString()} kg</td>
@@ -158,6 +159,16 @@ async function loadInventory() {
                 <td style="text-align:right;${stockClass}">${item.current_stock.toLocaleString()} kg</td>
             </tr>`;
         }).join('');
+
+        const supplierSel = document.getElementById('inventorySupplierFilter');
+        if (supplierSel) {
+            const prev = supplierSel.value;
+            const uniqueSuppliers = [...new Set(data.items.map(i => i.supplier_name).filter(Boolean))].sort();
+            supplierSel.innerHTML = '<option value="">전체 공급업체</option>' +
+                uniqueSuppliers.map(n => `<option value="${n.replace(/"/g, '&quot;')}">${n}</option>`).join('');
+            if (prev && uniqueSuppliers.includes(prev)) supplierSel.value = prev;
+            filterInventory();
+        }
     } catch (e) {
         console.error('재고 현황 로드 에러:', e);
         showToast('재고 현황 로드 실패', 'error');
@@ -166,10 +177,15 @@ async function loadInventory() {
 
 function filterInventory() {
     const query = (document.getElementById('inventorySearch').value || '').toLowerCase();
+    const supplierSel = document.getElementById('inventorySupplierFilter');
+    const supplierFilter = supplierSel ? supplierSel.value : '';
     const rows = document.querySelectorAll('#inventoryTable tbody tr');
     rows.forEach(row => {
         const text = row.textContent.toLowerCase();
-        row.style.display = text.includes(query) ? '' : 'none';
+        const rowSupplier = row.getAttribute('data-supplier') || '';
+        const matchSearch = !query || text.includes(query);
+        const matchSupplier = !supplierFilter || rowSupplier === supplierFilter;
+        row.style.display = (matchSearch && matchSupplier) ? '' : 'none';
     });
 }
 
