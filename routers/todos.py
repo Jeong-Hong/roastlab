@@ -45,7 +45,7 @@ def create_todo(payload: TodoCreate, db: Session = Depends(get_db)):
 
 @router.put("/{todo_id}", response_model=TodoResponse, summary="할 일 수정")
 def update_todo(todo_id: int, payload: TodoUpdate, db: Session = Depends(get_db)):
-    """할 일 수정 (내용, 완료 상태, 예정일)"""
+    """할 일 수정 (내용, 완료 상태, 예정일). 변경된 필드별로 별도 AuditLog 항목을 생성한다."""
     item = db.get(TodoItem, todo_id)
     if not item:
         raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다")
