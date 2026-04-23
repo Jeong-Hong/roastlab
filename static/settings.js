@@ -616,10 +616,12 @@ function renderUnscheduled() {
     const items = _todoData.filter(t => !t.scheduled_date);
     if (items.length === 0) {
         listEl.innerHTML = '';
-        emptyEl.style.display = 'block';
+        listEl.style.display = 'none';
+        emptyEl.classList.add('active');
         return;
     }
-    emptyEl.style.display = 'none';
+    listEl.style.display = '';
+    emptyEl.classList.remove('active');
     listEl.innerHTML = items.map(t => `
         <div class="cal-chip${t.is_done ? ' done' : ''}" draggable="true" data-id="${t.id}" style="margin-bottom:4px;padding:6px 8px;font-size:12px">
             <input type="checkbox" ${t.is_done ? 'checked' : ''} data-id="${t.id}" class="chip-check">
