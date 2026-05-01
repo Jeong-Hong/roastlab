@@ -387,6 +387,7 @@ function switchTab(tabName) {
         'roasting': loadRoastingTab,
         'roasting-records': loadRoastingRecords,
         'users': typeof loadUsers === 'function' ? loadUsers : null,
+        'calculator': typeof loadCalculator === 'function' ? loadCalculator : null,
     };
     if (loaders[tabName]) loaders[tabName]();
 }

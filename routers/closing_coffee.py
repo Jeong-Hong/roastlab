@@ -11,12 +11,24 @@ from schemas import CoffeeClosingActualUpdate, CoffeeClosingConfirm
 
 router = APIRouter()
 
+# 포장 손실율 (출고량의 0.4%)
+PACKAGING_LOSS_RATE = 0.004
+
+# 차감 항목 카테고리 → DB 컬럼명 매핑
+DEDUCTION_FIELDS = {
+    "sample": "sample_kg",
+    "triple_a_free": "triple_a_free_kg",
+    "showroom": "showroom_kg",
+    "tasting": "tasting_kg",
+}
+
 
 def _calc_system_production(year: int, month: int, db: Session) -> dict:
     """
     당월 원두 기재고 계산 (블렌딩별 세부 포함)
-    기재고 = 전월이월(실생산재고) + 당월생산량
+    기재고 = 전월이월(실생산재고) + 당월생산량 - (출고량 × 출고보정값)
     전월 확정 결산이 없으면 수동 전월이월 값을 사용
+    출고 보정값은 포장 시 실제 충진량 오차를 반영 (예: 1kg 표기 → 실제 1.030kg)
     """
     prev_month = month - 1
     prev_year = year
@@ -32,15 +44,26 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
 
     has_prev_closing = prev_closing is not None
 
+    current_record = db.query(MonthlyClosingCoffee).filter(
+        MonthlyClosingCoffee.year == year,
+        MonthlyClosingCoffee.month == month,
+    ).first()
+
     if has_prev_closing:
         prev_carryover = prev_closing.actual_stock or 0
     else:
-        # No confirmed prev closing: check manual_prev_carryover on current month record
-        current_record = db.query(MonthlyClosingCoffee).filter(
-            MonthlyClosingCoffee.year == year,
-            MonthlyClosingCoffee.month == month,
-        ).first()
         prev_carryover = (current_record.manual_prev_carryover or 0) if current_record else 0
+
+    shipment_correction = (
+        current_record.shipment_correction
+        if current_record and current_record.shipment_correction is not None
+        else 1.0
+    )
+
+    sample_kg = (current_record.sample_kg or 0) if current_record else 0
+    triple_a_free_kg = (current_record.triple_a_free_kg or 0) if current_record else 0
+    showroom_kg = (current_record.showroom_kg or 0) if current_record else 0
+    tasting_kg = (current_record.tasting_kg or 0) if current_record else 0
 
     from sqlalchemy.orm import joinedload as jl
     logs = db.query(ProductionLog).options(
@@ -83,12 +106,25 @@ def _calc_system_production(year: int, month: int, db: Session) -> dict:
     for s in shipments:
         month_shipment += s.quantity_kg
 
-    system_stock = round(prev_carryover + month_production - month_shipment, 2)
+    adjusted_shipment = round(month_shipment * shipment_correction, 2)
+    packaging_loss = round(month_shipment * PACKAGING_LOSS_RATE, 4)
+    other_deductions = round(sample_kg + triple_a_free_kg + showroom_kg + tasting_kg, 2)
+    total_deductions = round(adjusted_shipment + packaging_loss + other_deductions, 2)
+    system_stock = round(prev_carryover + month_production - total_deductions, 2)
 
     return {
         "prev_carryover": round(prev_carryover, 2),
         "month_production": round(month_production, 2),
         "month_shipment": round(month_shipment, 2),
+        "shipment_correction": round(shipment_correction, 3),
+        "adjusted_shipment": adjusted_shipment,
+        "packaging_loss": packaging_loss,
+        "packaging_loss_rate": PACKAGING_LOSS_RATE,
+        "sample_kg": round(sample_kg, 2),
+        "triple_a_free_kg": round(triple_a_free_kg, 2),
+        "showroom_kg": round(showroom_kg, 2),
+        "tasting_kg": round(tasting_kg, 2),
+        "total_deductions": total_deductions,
         "total": system_stock,
         "details": detail_list,
         "has_prev_closing": has_prev_closing,
@@ -111,34 +147,39 @@ def get_coffee_closing_preview(
 
     manual_prev = existing.manual_prev_carryover if existing else None
 
-    if existing:
-        return {
-            "id": existing.id,
-            "year": year, "month": month,
-            "prev_carryover": calc["prev_carryover"],
-            "month_production": calc["month_production"],
-            "month_shipment": calc["month_shipment"],
-            "system_production": calc["total"],
-            "actual_stock": existing.actual_stock,
-            "variance": round(calc["total"] - (existing.actual_stock or 0), 2) if existing.actual_stock is not None else 0,
-            "is_confirmed": existing.is_confirmed,
-            "details": calc["details"],
-            "has_prev_closing": calc["has_prev_closing"],
-            "manual_prev_carryover": manual_prev,
-        }
-    return {
-        "id": 0,
+    base = {
         "year": year, "month": month,
         "prev_carryover": calc["prev_carryover"],
         "month_production": calc["month_production"],
         "month_shipment": calc["month_shipment"],
+        "shipment_correction": calc["shipment_correction"],
+        "adjusted_shipment": calc["adjusted_shipment"],
+        "packaging_loss": calc["packaging_loss"],
+        "packaging_loss_rate": calc["packaging_loss_rate"],
+        "sample_kg": calc["sample_kg"],
+        "triple_a_free_kg": calc["triple_a_free_kg"],
+        "showroom_kg": calc["showroom_kg"],
+        "tasting_kg": calc["tasting_kg"],
+        "total_deductions": calc["total_deductions"],
         "system_production": calc["total"],
-        "actual_stock": None,
-        "variance": 0,
-        "is_confirmed": False,
         "details": calc["details"],
         "has_prev_closing": calc["has_prev_closing"],
         "manual_prev_carryover": manual_prev,
+    }
+    if existing:
+        return {
+            **base,
+            "id": existing.id,
+            "actual_stock": existing.actual_stock,
+            "variance": round(calc["total"] - (existing.actual_stock or 0), 2) if existing.actual_stock is not None else 0,
+            "is_confirmed": existing.is_confirmed,
+        }
+    return {
+        **base,
+        "id": 0,
+        "actual_stock": None,
+        "variance": 0,
+        "is_confirmed": False,
     }
 
 
@@ -198,7 +239,13 @@ def confirm_coffee_closing(data: CoffeeClosingConfirm, db: Session = Depends(get
         entity_type="closing_coffee", entity_id=0,
         entity_name=f"{data.year}년 {data.month}월 원두 결산",
         action="confirm",
-        detail=f"기생산량: {calc['total']}kg, 실생산재고: {data.actual_stock}kg, 오차: {variance}kg",
+        detail=(
+            f"기생산량: {calc['total']}kg, 실생산재고: {data.actual_stock}kg, 오차: {variance}kg, "
+            f"출고보정: {calc['shipment_correction']} (실제출고: {calc['adjusted_shipment']}kg), "
+            f"포장손실: {calc['packaging_loss']}kg, 샘플: {calc['sample_kg']}kg, "
+            f"트리플에이: {calc['triple_a_free_kg']}kg, 쇼룸: {calc['showroom_kg']}kg, "
+            f"테이스팅: {calc['tasting_kg']}kg"
+        ),
     ))
     db.commit()
     return get_coffee_closing_preview(data.year, data.month, db)
@@ -228,6 +275,73 @@ def unconfirm_coffee_closing(
     ))
     db.commit()
     return {"message": f"{year}년 {month}월 원두 결산이 취소되었습니다."}
+
+
+@router.put("/coffee/shipment-correction", summary="원두 출고 보정값 입력/수정")
+def update_shipment_correction(
+    year: int,
+    month: int,
+    shipment_correction: float,
+    db: Session = Depends(get_db),
+):
+    """포장 시 충진량 오차를 보정하기 위한 계수 (예: 1.030 = 1kg 표기 → 실제 1.030kg)"""
+    if shipment_correction <= 0:
+        raise HTTPException(status_code=400, detail="출고 보정값은 0보다 커야 합니다.")
+
+    existing = db.query(MonthlyClosingCoffee).filter(
+        MonthlyClosingCoffee.year == year,
+        MonthlyClosingCoffee.month == month,
+    ).first()
+
+    if existing:
+        if existing.is_confirmed:
+            raise HTTPException(status_code=400, detail="이미 확정된 결산은 출고 보정값을 변경할 수 없습니다.")
+        existing.shipment_correction = shipment_correction
+    else:
+        db.add(MonthlyClosingCoffee(
+            year=year, month=month,
+            shipment_correction=shipment_correction,
+        ))
+
+    db.commit()
+    return get_coffee_closing_preview(year, month, db)
+
+
+@router.put("/coffee/deduction", summary="원두 차감 항목 입력/수정 (샘플/트리플에이/쇼룸/테이스팅)")
+def update_coffee_deduction(
+    year: int,
+    month: int,
+    category: str,
+    value: float,
+    db: Session = Depends(get_db),
+):
+    """기재고에서 차감되는 항목 입력. category는 sample / triple_a_free / showroom / tasting"""
+    if category not in DEDUCTION_FIELDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"category는 다음 중 하나여야 합니다: {', '.join(DEDUCTION_FIELDS.keys())}",
+        )
+    if value < 0:
+        raise HTTPException(status_code=400, detail="차감값은 0 이상이어야 합니다.")
+
+    column = DEDUCTION_FIELDS[category]
+    existing = db.query(MonthlyClosingCoffee).filter(
+        MonthlyClosingCoffee.year == year,
+        MonthlyClosingCoffee.month == month,
+    ).first()
+
+    if existing:
+        if existing.is_confirmed:
+            raise HTTPException(status_code=400, detail="이미 확정된 결산은 차감 항목을 변경할 수 없습니다.")
+        setattr(existing, column, value)
+    else:
+        db.add(MonthlyClosingCoffee(
+            year=year, month=month,
+            **{column: value},
+        ))
+
+    db.commit()
+    return get_coffee_closing_preview(year, month, db)
 
 
 @router.put("/coffee/manual-carryover", summary="원두 수동 전월이월 입력")

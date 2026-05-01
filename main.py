@@ -160,6 +160,46 @@ def _ensure_columns():
             )
             conn.commit()
 
+    # bean_calc_records 테이블 (재고 계산기 저장 기록)
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='bean_calc_records'")
+    if not cursor.fetchone():
+        cursor.execute("""
+            CREATE TABLE bean_calc_records (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                total_kg REAL NOT NULL DEFAULT 0,
+                bin40_count INTEGER NOT NULL DEFAULT 0,
+                bin40_net REAL NOT NULL DEFAULT 0,
+                bin60_count INTEGER NOT NULL DEFAULT 0,
+                bin60_net REAL NOT NULL DEFAULT 0,
+                memo VARCHAR(200) DEFAULT ''
+            )
+        """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS ix_bean_calc_records_created_at "
+            "ON bean_calc_records(created_at)"
+        )
+        conn.commit()
+
+    # monthly_closings_coffee.shipment_correction / 차감 항목 (포장 오차 + 샘플/무상/쇼룸/테이스팅)
+    cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='monthly_closings_coffee'")
+    if cursor.fetchone():
+        cursor.execute("PRAGMA table_info(monthly_closings_coffee)")
+        coffee_cols = [col[1] for col in cursor.fetchall()]
+        if 'shipment_correction' not in coffee_cols:
+            cursor.execute(
+                "ALTER TABLE monthly_closings_coffee "
+                "ADD COLUMN shipment_correction REAL DEFAULT 1.0"
+            )
+            conn.commit()
+        for col_name in ('sample_kg', 'triple_a_free_kg', 'showroom_kg', 'tasting_kg'):
+            if col_name not in coffee_cols:
+                cursor.execute(
+                    f"ALTER TABLE monthly_closings_coffee "
+                    f"ADD COLUMN {col_name} REAL DEFAULT 0"
+                )
+                conn.commit()
+
     conn.close()
 
 _ensure_columns()
@@ -168,6 +208,7 @@ _ensure_columns()
 from routers import (
     audit_log,
     auth,
+    bean_calc,
     chat,
     closing,
     closing_coffee,
@@ -403,6 +444,7 @@ app.include_router(cost_analysis.router, prefix="/api/cost-analysis", tags=["원
 app.include_router(journal.router)
 app.include_router(market_price.router, prefix="/api/market-price", tags=["시장단가"])
 app.include_router(todos.router, prefix="/api/todos", tags=["To-Do"])
+app.include_router(bean_calc.router, prefix="/api/bean-calc", tags=["재고 계산기"])
 app.include_router(settings.router, prefix="/api/settings", tags=["설정"])
 app.include_router(chat.router, prefix="/api/chat", tags=["AI 채팅"])
 app.include_router(shipment_upload.router, prefix="/api/shipment", tags=["출고일지"])

@@ -188,11 +188,30 @@ class MonthlyClosingCoffee(Base):
     variance = Column(Float, default=0)                  # 오차 = 기생산량 - 실생산재고
     is_confirmed = Column(Boolean, default=False)        # 결산 확정 여부
     manual_prev_carryover = Column(Float, nullable=True)  # 수동 전월이월 (최초 설정용)
+    shipment_correction = Column(Float, default=1.0)      # 출고 보정값 (포장 오차 보정 계수)
+    sample_kg = Column(Float, default=0)                  # 샘플 차감
+    triple_a_free_kg = Column(Float, default=0)           # 트리플에이 무상지원 차감
+    showroom_kg = Column(Float, default=0)                # 쇼룸 차감
+    tasting_kg = Column(Float, default=0)                 # 테이스팅 차감
     created_at = Column(DateTime, default=datetime.now, server_default=func.now())
 
     __table_args__ = (
         UniqueConstraint('year', 'month', name='uq_closing_coffee_period'),
     )
+
+
+class BeanCalcRecord(Base):
+    """재고 계산기 저장 기록 (40kg/60kg 통 합산 결과)"""
+    __tablename__ = "bean_calc_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    created_at = Column(DateTime, default=datetime.now, server_default=func.now(), index=True)
+    total_kg = Column(Float, nullable=False, default=0)         # 전체 순중량 합계
+    bin40_count = Column(Integer, nullable=False, default=0)    # 40kg 통 유효 개수
+    bin40_net = Column(Float, nullable=False, default=0)        # 40kg 통 순중량 합
+    bin60_count = Column(Integer, nullable=False, default=0)    # 60kg 통 유효 개수
+    bin60_net = Column(Float, nullable=False, default=0)        # 60kg 통 순중량 합
+    memo = Column(String(200), default="")                       # 메모 (옵션)
 
 
 class Simulation(Base):

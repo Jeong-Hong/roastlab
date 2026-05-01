@@ -351,14 +351,69 @@ async function loadCoffeeClosing() {
             prevEl.textContent = `${formatNumber(data.prev_carryover || 0)} kg`;
         }
 
-        // 기재고(원두) = 전월이월 + 당월생산 - 출고량
+        // 출고 보정값 입력란 — 확정 시 잠금
+        const corrInput = document.getElementById('coffeeShipmentCorrection');
+        const correction = (data.shipment_correction !== null && data.shipment_correction !== undefined)
+            ? data.shipment_correction : 1.0;
+        if (corrInput) {
+            corrInput.value = correction.toFixed(3);
+            corrInput.disabled = !!data.is_confirmed;
+            corrInput.style.opacity = data.is_confirmed ? '0.6' : '';
+            corrInput.style.cursor = data.is_confirmed ? 'not-allowed' : '';
+        }
+        const adjShipment = data.adjusted_shipment || 0;
+        const monthShip = data.month_shipment || 0;
+        const adjLabel = document.getElementById('coffeeAdjustedShipmentLabel');
+        if (adjLabel) {
+            adjLabel.textContent = `실제출고: ${formatNumber(adjShipment)} kg (= ${formatNumber(monthShip)} × ${correction.toFixed(3)})`;
+        }
+
+        // 차감 항목 렌더링 (포장손실 자동 + 4개 수동)
+        const packLoss = data.packaging_loss || 0;
+        const lossRate = data.packaging_loss_rate || 0;
+        const packEl = document.getElementById('coffeePackagingLoss');
+        const packDesc = document.getElementById('coffeePackagingLossDesc');
+        if (packEl) packEl.textContent = `${packLoss.toFixed(3)} kg`;
+        if (packDesc) packDesc.textContent = `출고 × ${(lossRate * 100).toFixed(3)}%`;
+
+        const dedMap = {
+            sample: { id: 'coffeeSample', val: data.sample_kg },
+            triple_a_free: { id: 'coffeeTripleAFree', val: data.triple_a_free_kg },
+            showroom: { id: 'coffeeShowroom', val: data.showroom_kg },
+            tasting: { id: 'coffeeTasting', val: data.tasting_kg },
+        };
+        for (const [cat, info] of Object.entries(dedMap)) {
+            const inp = document.getElementById(info.id);
+            if (!inp) continue;
+            const v = info.val || 0;
+            inp.value = v;
+            inp.disabled = !!data.is_confirmed;
+            inp.style.opacity = data.is_confirmed ? '0.6' : '';
+            inp.style.cursor = data.is_confirmed ? 'not-allowed' : '';
+        }
+
+        // 기재고(원두) = 전월이월 + 당월생산 - (출고×보정 + 포장손실 + 샘플 + 트리플에이 + 쇼룸 + 테이스팅)
         const sysProd = document.getElementById('coffeeSystemProd');
         sysProd.innerHTML = `${formatNumber(data.system_production || 0)} kg`;
         const shipment = data.month_shipment || 0;
-        if (data.prev_carryover || shipment) {
-            let breakdown = `이월 ${formatNumber(data.prev_carryover || 0)}kg + 생산 ${formatNumber(data.month_production || 0)}kg`;
-            if (shipment > 0) breakdown += ` - 출고 ${formatNumber(shipment)}kg`;
+        const totalDed = data.total_deductions || 0;
+        if (data.prev_carryover || shipment || totalDed) {
+            let breakdown = `이월 ${formatNumber(data.prev_carryover || 0)}kg + 생산 ${formatNumber(data.month_production || 0)}kg − 차감 ${formatNumber(totalDed)}kg`;
+            const dedParts = [];
+            if (shipment > 0) {
+                dedParts.push(correction !== 1
+                    ? `출고 ${formatNumber(shipment)}×${correction.toFixed(3)}=${formatNumber(adjShipment)}`
+                    : `출고 ${formatNumber(shipment)}`);
+            }
+            if (packLoss > 0) dedParts.push(`포장손실 ${packLoss.toFixed(3)}`);
+            if ((data.sample_kg || 0) > 0) dedParts.push(`샘플 ${formatNumber(data.sample_kg)}`);
+            if ((data.triple_a_free_kg || 0) > 0) dedParts.push(`트리플에이 ${formatNumber(data.triple_a_free_kg)}`);
+            if ((data.showroom_kg || 0) > 0) dedParts.push(`쇼룸 ${formatNumber(data.showroom_kg)}`);
+            if ((data.tasting_kg || 0) > 0) dedParts.push(`테이스팅 ${formatNumber(data.tasting_kg)}`);
             sysProd.innerHTML += `<div style="font-size:11px;font-weight:400;color:var(--text-secondary);margin-top:4px">${breakdown}</div>`;
+            if (dedParts.length) {
+                sysProd.innerHTML += `<div style="font-size:10px;font-weight:400;color:var(--text-muted);margin-top:2px">차감 = ${dedParts.join(' + ')}</div>`;
+            }
         }
 
         // 실생산재고
@@ -440,6 +495,41 @@ async function updateCoffeeActualStock(val) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ year, month, actual_stock: numVal }),
         });
+        await loadCoffeeClosing();
+    } catch (e) { }
+}
+
+async function updateCoffeeDeduction(category, val) {
+    const monthInput = document.getElementById('closingMonth');
+    const [year, month] = monthInput.value.split('-').map(Number);
+    const numVal = parseFloat(val);
+    if (isNaN(numVal) || numVal < 0) {
+        showToast('유효한 차감값을 입력하세요 (0 이상)', 'error');
+        await loadCoffeeClosing();
+        return;
+    }
+    try {
+        await api(`/api/closing/coffee/deduction?year=${year}&month=${month}&category=${encodeURIComponent(category)}&value=${numVal}`, {
+            method: 'PUT',
+        });
+        await loadCoffeeClosing();
+    } catch (e) { }
+}
+
+async function updateCoffeeShipmentCorrection(val) {
+    const monthInput = document.getElementById('closingMonth');
+    const [year, month] = monthInput.value.split('-').map(Number);
+    const numVal = parseFloat(val);
+    if (isNaN(numVal) || numVal <= 0) {
+        showToast('유효한 보정값을 입력하세요 (0보다 큰 숫자)', 'error');
+        await loadCoffeeClosing();
+        return;
+    }
+    try {
+        await api(`/api/closing/coffee/shipment-correction?year=${year}&month=${month}&shipment_correction=${numVal}`, {
+            method: 'PUT',
+        });
+        showToast(`출고 보정값 ${numVal.toFixed(3)} 설정 완료`);
         await loadCoffeeClosing();
     } catch (e) { }
 }
